@@ -26,7 +26,7 @@ data class PairResult(val familyId: String, val childId: String)
  * Layout:
  *   families/{fid}                         parent-only: name, parentUids, rates, PIN hash, presets
  *   families/{fid}/children/{cid}          one doc per child (balances, command, schedules, allowed apps)
- *   families/{fid}/children/{cid}/ledger/* every star/gem movement (EARN, REDEEM, REWARD, FINE)
+ *   families/{fid}/children/{cid}/ledger/{id} every star/gem movement (EARN, REDEEM, REWARD, FINE)
  *   pairCodes/{code}                       short lived code used to pair a kid phone
  */
 object Repo {
