@@ -58,6 +58,11 @@ import com.shadowparent.core.ui.LanguagePicker
 import com.shadowparent.core.ui.PinPad
 import com.shadowparent.core.ui.ShadowGreen
 import com.shadowparent.core.ui.ShadowRed
+import com.shadowparent.core.School
+import com.shadowparent.core.ui.BirthDateButton
+import com.shadowparent.core.ui.ChildAvatar
+import com.shadowparent.core.ui.SchoolInfo
+import java.time.LocalDate
 
 @Composable
 fun ParentRoot(vm: ParentVM) {
@@ -272,8 +277,8 @@ fun HomeScreen(vm: ParentVM, onOpenChild: (String) -> Unit, onSettings: () -> Un
     if (showAdd) {
         AddChildDialog(
             onDismiss = { showAdd = false },
-            onCreate = { n, e ->
-                vm.addChild(n, e)
+            onCreate = { n, e, b ->
+                vm.addChild(n, e, b)
                 showAdd = false
             }
         )
@@ -289,9 +294,10 @@ fun ChildCard(vm: ParentVM, c: Child, now: Long, onOpen: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable { onOpen() }) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.emoji, fontSize = 40.sp)
+                ChildAvatar(c, 64.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(c.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    School.summary(ctx, c.birthDate)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     if (c.paired) {
                         val online = c.lastSeen > 0 && now - c.lastSeen < 5 * 60_000L
                         Text(
@@ -339,9 +345,10 @@ fun ChildCard(vm: ParentVM, c: Child, now: Long, onOpen: () -> Unit) {
 private val emojis = listOf("👦", "👧", "🧒", "👶", "🦁", "🐼", "🦄", "🚀")
 
 @Composable
-fun AddChildDialog(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+fun AddChildDialog(onDismiss: () -> Unit, onCreate: (String, String, String?) -> Unit) {
     var name by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf(emojis[0]) }
+    var birth by remember { mutableStateOf<LocalDate?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_child)) },
@@ -362,10 +369,12 @@ fun AddChildDialog(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
                         FilterChip(selected = emoji == e, onClick = { emoji = e }, label = { Text(e, fontSize = 20.sp) })
                     }
                 }
+                BirthDateButton(birth) { birth = it }
+                SchoolInfo(birth)
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim(), emoji) }) {
+            TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim(), emoji, birth?.toString()) }) {
                 Text(stringResource(R.string.create))
             }
         },

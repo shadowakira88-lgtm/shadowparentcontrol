@@ -63,6 +63,8 @@ import com.shadowparent.core.fmtDuration
 import com.shadowparent.core.ui.LanguagePicker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.shadowparent.core.School
+import com.shadowparent.core.ui.ChildAvatar
 
 @Composable
 fun KidRoot() {
@@ -188,11 +190,18 @@ fun KidHome(c: Child, go: (String) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            "${c.emoji} " + stringResource(R.string.hello, c.name),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
-        )
+        val homeCtx = LocalContext.current
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChildAvatar(c, 72.dp)
+            Column {
+                Text(
+                    stringResource(R.string.hello, c.name),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                School.summary(homeCtx, c.birthDate)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
         Card(
             Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = if (e.locked) Color(0xFFFBE3E1) else Color(0xFFDDF5E6))

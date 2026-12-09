@@ -23,6 +23,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.net.Uri
+import com.shadowparent.core.Avatars
 
 data class PairingUi(val childId: String, val code: String?, val error: Boolean)
 
@@ -162,9 +164,9 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ children / pairing
 
-    fun addChild(name: String, emoji: String) = launchSafe {
+    fun addChild(name: String, emoji: String, birthDate: String?) = launchSafe {
         val f = family.value ?: return@launchSafe
-        val id = Repo.createChild(f, name, emoji)
+        val id = Repo.createChild(f, name, emoji, birthDate)
         startPairing(id)
     }
 
@@ -186,6 +188,28 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
         pairing.value = null
         val code = p?.code ?: return
         viewModelScope.launch { Repo.cleanPairCode(code) }
+    }
+
+    fun saveProfile(c: Child, name: String, emoji: String, birthDate: String?) =
+        launchSafe { Repo.saveProfile(c.id, name, emoji, birthDate) }
+
+    /** uri = picture from the gallery, null = remove the photo. */
+    fun setAvatar(c: Child, uri: Uri?) = viewModelScope.launch {
+        try {
+            val app = getApplication<Application>()
+            val data = if (uri != null) {
+                try {
+                    Avatars.encode(app, uri)
+                } catch (e: Exception) {
+                    toast.value = app.getString(R.string.photo_error)
+                    return@launch
+                }
+            } else null
+            Repo.setAvatar(c.id, data)
+            if (data != null) toast.value = app.getString(R.string.photo_saved)
+        } catch (e: Exception) {
+            toast.value = e.localizedMessage ?: "Error"
+        }
     }
 
     fun rename(c: Child, name: String, emoji: String) = launchSafe { Repo.renameChild(c.familyId, c.id, name, emoji) }

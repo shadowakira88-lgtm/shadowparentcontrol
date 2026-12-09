@@ -316,13 +316,15 @@ object Repo {
             protection = o.b("protection"),
             appVersion = o.s("app_version") ?: "",
             pairCode = o.s("pair_code"),
-            pairExpires = o.l("pair_expires")
+            pairExpires = o.l("pair_expires"),
+            birthDate = o.s("birth_date"),
+            avatarVer = if (o.has("has_avatar") && !o.b("has_avatar")) 0 else o.l("avatar_ver").toInt()
         )
     }
 
     private const val CHILD_COLS =
         "id,family_id,name,emoji,paired,device_name,last_seen,stars,gems,command,unlock_until,schedules,allowed_apps," +
-            "installed_apps,earn_day,earn_today,protection,app_version,pair_code,pair_expires," +
+            "installed_apps,earn_day,earn_today,protection,app_version,pair_code,pair_expires,birth_date,avatar_ver,has_avatar," +
             "sp_families(star_min,gem_min,daily_cap,pin_salt,pin_hash)"
 
     private fun ledgerFrom(o: JSONObject, atMs: Long) = LedgerEntry(
@@ -383,8 +385,9 @@ object Repo {
         a.objects().map { childFrom(it) }.sortedBy { it.name.lowercase() }
     }
 
-    suspend fun createChild(f: Family, name: String, emoji: String): String {
+    suspend fun createChild(f: Family, name: String, emoji: String, birthDate: String? = null): String {
         val body = JSONObject().put("family_id", f.id).put("name", name).put("emoji", emoji)
+        if (birthDate != null) body.put("birth_date", birthDate)
         val a = JSONArray(authed("POST", "/rest/v1/sp_children", body.toString(), prefer = "return=representation"))
         return a.getJSONObject(0).getString("id")
     }
@@ -425,6 +428,30 @@ object Repo {
 
     suspend fun renameChild(fid: String, cid: String, name: String, emoji: String) {
         patchChild(cid, JSONObject().put("name", name).put("emoji", emoji))
+    }
+
+    suspend fun saveProfile(cid: String, name: String, emoji: String, birthDate: String?) {
+        patchChild(
+            cid,
+            JSONObject().put("name", name).put("emoji", emoji).put("birth_date", birthDate ?: JSONObject.NULL)
+        )
+    }
+
+    /** base64 JPEG from [Avatars.encode], or null to remove the photo. */
+    suspend fun setAvatar(cid: String, base64: String?) {
+        rpc("sp_set_avatar", JSONObject().put("p_child", cid).put("p_data", base64 ?: ""))
+    }
+
+    /** Parent reads it from the table; the kid phone asks with its device token. */
+    suspend fun fetchAvatar(c: Child): String? {
+        val token = kidToken
+        if (token != null) {
+            val t = rpcOpen("sp_kid_avatar", JSONObject().put("p_child", c.id).put("p_token", token)).trim()
+            if (t.isEmpty() || t == "null") return null
+            return org.json.JSONTokener(t).nextValue() as? String
+        }
+        val a = JSONArray(authed("GET", "/rest/v1/sp_children?select=avatar&id=eq.${q(c.id)}"))
+        return a.optJSONObject(0)?.s("avatar")
     }
 
     suspend fun unpairChild(fid: String, cid: String) {

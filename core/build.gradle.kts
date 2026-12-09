@@ -37,4 +37,5 @@ dependencies {
     api("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     api("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 }

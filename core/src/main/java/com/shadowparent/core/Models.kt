@@ -58,7 +58,10 @@ data class Child(
     val protection: Boolean,
     val appVersion: String,
     val pairCode: String?,
-    val pairExpires: Long
+    val pairExpires: Long,
+    val birthDate: String? = null,
+    /** 0 = no photo; changes every time the photo changes (used as cache key). */
+    val avatarVer: Int = 0
 ) {
     val paired: Boolean get() = !deviceUid.isNullOrEmpty()
 }

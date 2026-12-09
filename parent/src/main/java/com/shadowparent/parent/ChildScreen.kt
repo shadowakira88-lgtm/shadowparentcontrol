@@ -68,6 +68,13 @@ import com.shadowparent.core.ui.ShadowGreen
 import com.shadowparent.core.ui.ShadowPurple
 import com.shadowparent.core.ui.ShadowRed
 import java.util.UUID
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.shadowparent.core.School
+import com.shadowparent.core.ui.BirthDateButton
+import com.shadowparent.core.ui.ChildAvatar
+import com.shadowparent.core.ui.SchoolInfo
 
 @Composable
 fun ChildScreen(vm: ParentVM, cid: String, onBack: () -> Unit) {
@@ -488,11 +495,27 @@ private val childEmojis = listOf("👦", "👧", "🧒", "👶", "🦁", "🐼",
 fun ManageTab(vm: ParentVM, c: Child) {
     var name by remember(c.id) { mutableStateOf(c.name) }
     var emoji by remember(c.id) { mutableStateOf(c.emoji) }
+    var birth by remember(c.id, c.birthDate) { mutableStateOf(School.parse(c.birthDate)) }
     var confirm by remember { mutableStateOf(0) } // 1 = repair, 2 = unpair, 3 = delete
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.setAvatar(c, uri)
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SectionTitle(stringResource(R.string.profile))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ChildAvatar(c, 96.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text(stringResource(R.string.photo_choose)) }
+                if (c.avatarVer > 0) {
+                    OutlinedButton(onClick = { vm.setAvatar(c, null) }) { Text(stringResource(R.string.photo_remove)) }
+                }
+            }
+        }
         OutlinedTextField(
             value = name, onValueChange = { name = it },
             label = { Text(stringResource(R.string.child_name)) },
@@ -508,9 +531,11 @@ fun ManageTab(vm: ParentVM, c: Child) {
                 FilterChip(selected = emoji == e, onClick = { emoji = e }, label = { Text(e, fontSize = 20.sp) })
             }
         }
+        BirthDateButton(birth) { birth = it }
+        SchoolInfo(birth)
         Button(
-            enabled = name.isNotBlank() && (name != c.name || emoji != c.emoji),
-            onClick = { vm.rename(c, name.trim(), emoji) }
+            enabled = name.isNotBlank() && (name != c.name || emoji != c.emoji || birth?.toString() != c.birthDate),
+            onClick = { vm.saveProfile(c, name.trim(), emoji, birth?.toString()) }
         ) { Text(stringResource(R.string.save)) }
 
         Spacer(Modifier.height(8.dp))

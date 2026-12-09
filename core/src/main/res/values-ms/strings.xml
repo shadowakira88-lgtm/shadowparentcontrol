@@ -29,4 +29,22 @@
     <string name="update_install">Muat turun dan pasang</string>
     <string name="update_downloading">Memuat turun… %1$d%%</string>
     <string name="update_ready">Siap dimuat turun. Jika pemasang tidak terbuka, tekan di bawah.</string>
+    <string name="school_none">Belum bersekolah</string>
+    <string name="school_pre">Prasekolah</string>
+    <string name="school_primary">Darjah %d</string>
+    <string name="school_secondary">Tingkatan %d</string>
+    <string name="school_done">Tamat sekolah</string>
+    <string name="age_years">%d tahun</string>
+    <string name="age_years_months">%1$d tahun %2$d bulan</string>
+    <string name="age_months">%d bulan</string>
+    <string name="age_label">Umur</string>
+    <string name="school_this_year">Tahun ini: %s</string>
+    <string name="school_next_year">Tahun depan (mulai Januari): %s</string>
+    <string name="school_rule">Darjah 1 bermula pada Januari tahun anak cukup 7 tahun, walaupun hari lahirnya bulan Disember.</string>
+    <string name="birth_pick">Pilih tarikh lahir (pilihan)</string>
+    <string name="profile">Profil</string>
+    <string name="photo_choose">Pilih gambar dari galeri</string>
+    <string name="photo_remove">Buang gambar</string>
+    <string name="photo_saved">Gambar disimpan</string>
+    <string name="photo_error">Gambar ini tidak dapat digunakan</string>
 </resources>

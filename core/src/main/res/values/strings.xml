@@ -29,4 +29,22 @@
     <string name="update_install">Download and install</string>
     <string name="update_downloading">Downloading… %1$d%%</string>
     <string name="update_ready">Downloaded. If the installer did not open, tap below.</string>
+    <string name="school_none">Not in school yet</string>
+    <string name="school_pre">Preschool</string>
+    <string name="school_primary">Year %d</string>
+    <string name="school_secondary">Form %d</string>
+    <string name="school_done">Finished school</string>
+    <string name="age_years">%d years old</string>
+    <string name="age_years_months">%1$d years %2$d months old</string>
+    <string name="age_months">%d months old</string>
+    <string name="age_label">Age</string>
+    <string name="school_this_year">This year: %s</string>
+    <string name="school_next_year">Next year (from January): %s</string>
+    <string name="school_rule">Year 1 starts in January of the year your child turns 7, even if the birthday is in December.</string>
+    <string name="birth_pick">Choose date of birth (optional)</string>
+    <string name="profile">Profile</string>
+    <string name="photo_choose">Choose photo from gallery</string>
+    <string name="photo_remove">Remove photo</string>
+    <string name="photo_saved">Photo saved</string>
+    <string name="photo_error">Could not use that photo</string>
 </resources>
