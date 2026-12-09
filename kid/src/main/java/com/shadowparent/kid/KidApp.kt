@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.shadowparent.core.AppInfo
 import com.shadowparent.core.Child
+import com.shadowparent.core.Command
 import com.shadowparent.core.PairResult
 import com.shadowparent.core.Repo
 import com.shadowparent.core.TrustedClock
@@ -48,8 +49,13 @@ class KidPrefs(ctx: Context) {
         get() = sp.getLong("psu", 0L)
         set(v) { sp.edit().putLong("psu", v).apply() }
 
+    /** Last parent command we saw, so a NEW "Lock" can end a local PIN session and switch the screen off once. */
+    var lastCmd: String
+        get() = sp.getString("lcmd", "") ?: ""
+        set(v) { sp.edit().putString("lcmd", v).apply() }
+
     fun clearPairing() {
-        sp.edit().remove("fid").remove("cid").remove("psu").apply()
+        sp.edit().remove("fid").remove("cid").remove("psu").remove("lcmd").apply()
     }
 }
 
@@ -122,6 +128,17 @@ class KidApp : Application() {
         startSync()
     }
 
+    /** A new parent "Lock" ends any PIN session on this phone and switches the screen off once. */
+    private fun onCommandSeen(cmd: Command) {
+        if (prefs.lastCmd == cmd.name) return
+        prefs.lastCmd = cmd.name
+        if (cmd != Command.LOCKED) return
+        prefs.parentSessionUntil = 0L
+        try {
+            if (Permissions.adminActive(this)) getSystemService(DevicePolicyManager::class.java)?.lockNow()
+        } catch (e: Exception) { /* admin not allowed to force-lock: the lock screen still covers the phone */ }
+    }
+
     fun unpairLocal() {
         syncJob?.cancel()
         prefs.clearPairing()
@@ -155,6 +172,7 @@ class KidApp : Application() {
                         }
                         serverChild = c
                         child.value = Repo.withPending(c)
+                        onCommandSeen(c.command)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) { /* offline: keep the last state, try again */ }

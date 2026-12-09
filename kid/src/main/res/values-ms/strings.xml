@@ -61,4 +61,8 @@
     <string name="time_left_until">Hingga %1$s</string>
     <string name="unpair_confirm">Keluarkan telefon ini daripada keluarga? Ibu atau ayah boleh pasangkannya semula dengan kod baharu.</string>
     <string name="unpair_device">Keluarkan telefon ini daripada keluarga</string>
+    <string name="lock_screen_title">Telefon dikunci</string>
+    <string name="lock_screen_hint">Ibu atau ayah telah mengunci telefon ini. Masukkan PIN ibu bapa untuk buka.</string>
+    <string name="lock_call">Telefon</string>
+    <string name="lock_wait">Terlalu banyak cubaan. Tunggu %1$d s.</string>
 </resources>

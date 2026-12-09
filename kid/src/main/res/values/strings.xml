@@ -61,4 +61,8 @@
     <string name="time_left_until">Until %1$s</string>
     <string name="unpair_confirm">Remove this phone from the family? A parent can pair it again with a new code.</string>
     <string name="unpair_device">Remove this phone from the family</string>
+    <string name="lock_screen_title">Phone locked</string>
+    <string name="lock_screen_hint">Mum or dad locked this phone. Enter the parent PIN to open it.</string>
+    <string name="lock_call">Phone</string>
+    <string name="lock_wait">Too many tries. Wait %1$d s.</string>
 </resources>

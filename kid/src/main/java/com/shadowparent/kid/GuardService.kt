@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.admin.DeviceAdminReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Handler
@@ -52,6 +53,22 @@ object Guard {
     private var cacheAt = 0L
     private var dynamicAllowed: Set<String> = emptySet()
     private var imes: Set<String> = emptySet()
+    private var callPkgs: Set<String> = emptySet()
+
+    /** "Lock phone" (parent pressed Lock) covers the whole phone, even our own app, except the dialer and emergency calls. */
+    fun hardLocked(): Boolean {
+        val prefs = KidApp.instance.prefs
+        if (!prefs.paired) return false
+        val now = TrustedClock.now()
+        if (now < prefs.parentSessionUntil) return false
+        val c = KidApp.child.value ?: return false
+        return Policy.effective(c, now).reason == Reason.PARENT_LOCK
+    }
+
+    fun isCallPkg(ctx: Context, pkg: String): Boolean {
+        refresh(ctx)
+        return pkg in systemAllowed || pkg in callPkgs
+    }
 
     data class Block(
         val reason: Reason,
@@ -66,17 +83,20 @@ object Guard {
         val pm = ctx.packageManager
         val set = HashSet<String>()
         val inputs = HashSet<String>()
+        val calls = HashSet<String>()
         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-            .forEach { set.add(it.activityInfo.packageName) }
-        pm.queryIntentActivities(Intent(Intent.ACTION_DIAL), 0)
             .forEach { set.add(it.activityInfo.packageName) }
         pm.queryIntentActivities(Intent(GAME_ACTION), 0)
             .forEach { set.add(it.activityInfo.packageName) }
-        ctx.getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { set.add(it) }
+        ctx.getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { set.add(it); calls.add(it) }
+        // only the phone's default dialer, not every app that can handle a phone number
+        pm.resolveActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:112")), PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName?.takeIf { it != "android" }?.let { set.add(it); calls.add(it) }
         ctx.getSystemService(InputMethodManager::class.java)?.enabledInputMethodList
             ?.forEach { inputs.add(it.packageName) }
         set.add(ctx.packageName)
         dynamicAllowed = set
+        callPkgs = calls
         imes = inputs
         cacheAt = t
     }
@@ -149,6 +169,7 @@ class GuardService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         running = false
+        hideLock()
         handler.removeCallbacks(tick)
         removeBanner()
         return super.onUnbind(intent)
@@ -156,6 +177,13 @@ class GuardService : AccessibilityService() {
 
     /** Sends the child home and shows a short message at the top of the screen. */
     private fun evaluate() {
+        val ctx = LocaleHelper.wrap(this)
+        if (Guard.hardLocked()) {
+            val p = currentPkg
+            if (p != null && Guard.isCallPkg(this, p)) hideLock() else showLock(ctx)
+            return
+        }
+        hideLock()
         val pkg = currentPkg ?: return
         val block = Guard.decide(this, pkg) ?: return
         performGlobalAction(GLOBAL_ACTION_HOME)
@@ -188,6 +216,144 @@ class GuardService : AccessibilityService() {
         } catch (e: Exception) {
             banner = null
         }
+    }
+
+    // ---------------------------------------------------------------- full "lock phone" screen with parent PIN
+
+    private var lockView: View? = null
+    private var pinText: TextView? = null
+    private var pinMsg: TextView? = null
+    private var typed = StringBuilder()
+    private var wrongCount = 0
+    private var coolUntil = 0L
+
+    private fun showLock(ctx: Context) {
+        if (lockView != null) return
+        removeBanner()
+        typed = StringBuilder()
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val root = android.widget.LinearLayout(this)
+        root.orientation = android.widget.LinearLayout.VERTICAL
+        root.gravity = Gravity.CENTER
+        root.setBackgroundColor(0xFF2B2358.toInt())
+        root.setPadding(px(24), px(32), px(24), px(24))
+
+        fun label(text: String, size: Float, bold: Boolean = false): TextView {
+            val t = TextView(this)
+            t.text = text
+            t.setTextColor(Color.WHITE)
+            t.textSize = size
+            t.gravity = Gravity.CENTER
+            if (bold) t.setTypeface(t.typeface, android.graphics.Typeface.BOLD)
+            return t
+        }
+        root.addView(label("🔒", 44f))
+        root.addView(label(ctx.getString(R.string.lock_screen_title), 22f, true))
+        root.addView(label(ctx.getString(R.string.lock_screen_hint), 14f).also { it.setPadding(0, px(6), 0, px(14)) })
+        val dots = label("", 28f)
+        dots.minHeight = px(40)
+        pinText = dots
+        root.addView(dots)
+        val msg = label("", 14f)
+        msg.setTextColor(0xFFFFB4B4.toInt())
+        msg.minHeight = px(24)
+        pinMsg = msg
+        root.addView(msg)
+
+        fun key(text: String, onClick: () -> Unit): android.widget.Button {
+            val b = android.widget.Button(this)
+            b.text = text
+            b.textSize = 22f
+            b.setTextColor(Color.WHITE)
+            b.setBackgroundColor(0x33FFFFFF)
+            b.setOnClickListener { onClick() }
+            val lp = android.widget.LinearLayout.LayoutParams(0, px(58), 1f)
+            lp.setMargins(px(5), px(5), px(5), px(5))
+            b.layoutParams = lp
+            return b
+        }
+        val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "OK"))
+        for (r in rows) {
+            val row = android.widget.LinearLayout(this)
+            row.orientation = android.widget.LinearLayout.HORIZONTAL
+            for (k in r) {
+                row.addView(key(k) {
+                    when (k) {
+                        "⌫" -> if (typed.isNotEmpty()) typed.deleteCharAt(typed.length - 1)
+                        "OK" -> submitPin(ctx)
+                        else -> if (typed.length < 8) typed.append(k)
+                    }
+                    pinText?.text = "●".repeat(typed.length).chunked(1).joinToString(" ")
+                })
+            }
+            root.addView(row, android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val call = android.widget.Button(this)
+        call.text = "📞 " + ctx.getString(R.string.lock_call)
+        call.setTextColor(Color.WHITE)
+        call.setBackgroundColor(0x33FFFFFF)
+        call.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { /* no dialer */ }
+        }
+        val clp = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52))
+        clp.topMargin = px(14)
+        root.addView(call, clp)
+
+        val lp = WindowManager.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.OPAQUE
+        )
+        try {
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(root, lp)
+            lockView = root
+        } catch (e: Exception) {
+            lockView = null
+        }
+    }
+
+    private fun submitPin(ctx: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now < coolUntil) {
+            pinMsg?.text = ctx.getString(R.string.lock_wait, ((coolUntil - now) / 1000L).toInt() + 1)
+            return
+        }
+        val c = KidApp.child.value
+        val ok = c != null && typed.isNotEmpty() && com.shadowparent.core.Pin.verify(typed.toString(), c.pinSalt, c.pinHash)
+        if (ok) {
+            wrongCount = 0
+            KidApp.instance.prefs.parentSessionUntil = TrustedClock.now() + 15 * 60_000L
+            hideLock()
+            return
+        }
+        typed = StringBuilder()
+        pinText?.text = ""
+        wrongCount++
+        if (wrongCount >= 5) {
+            wrongCount = 0
+            coolUntil = now + 30_000L
+            pinMsg?.text = ctx.getString(R.string.lock_wait, 30)
+        } else {
+            pinMsg?.text = ctx.getString(R.string.pin_wrong)
+        }
+    }
+
+    private fun hideLock() {
+        val v = lockView ?: return
+        try {
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
+        } catch (e: Exception) {
+            // already gone
+        }
+        lockView = null
+        pinText = null
+        pinMsg = null
     }
 
     private fun removeBanner() {
