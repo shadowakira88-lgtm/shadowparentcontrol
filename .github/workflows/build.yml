@@ -1,0 +1,98 @@
+name: Build Shadow Parent Control
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Firebase config
+        id: fb
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GSJ" ]; then
+            # secret can be the raw JSON (just paste the file content) or base64 of it
+            if [ "$(printf '%s' "$GSJ" | head -c 1)" = "{" ]; then
+              printf '%s' "$GSJ" > parent/google-services.json
+            else
+              printf '%s' "$GSJ" | base64 -d > parent/google-services.json
+            fi
+            cp parent/google-services.json kid/google-services.json
+            echo "real=true" >> "$GITHUB_OUTPUT"
+            echo "Using real Firebase config from secret GOOGLE_SERVICES_JSON"
+          else
+            cp .github/dummy-google-services.json parent/google-services.json
+            cp .github/dummy-google-services.json kid/google-services.json
+            echo "real=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secret GOOGLE_SERVICES_JSON is not set. Built with a dummy Firebase config (compile check only, NOT published). See docs/SETUP.md"
+          fi
+
+      - name: Optional signing key from secrets
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build both APKs
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace \
+            -PappVersionCode=$VERSION_CODE -PappVersionName=$VERSION_NAME \
+            :parent:assembleRelease :kid:assembleRelease 2>&1 | tee build.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" != "0" ]; then
+            # surface compiler errors as annotations so they are visible without downloading logs
+            grep -E "^e: |error:|FAILED|What went wrong|Execution failed|> " build.log | head -40 | while read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit $code
+
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          cp parent/build/outputs/apk/release/parent-release.apk out/parent.apk
+          cp kid/build/outputs/apk/release/kid-release.apk out/kid.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shadowparentcontrol-apks
+          path: out/*.apk
+
+      - name: Publish release (only with real Firebase config, on main)
+        if: steps.fb.outputs.real == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          name: Shadow Parent Control ${{ env.VERSION_NAME }}
+          files: |
+            out/parent.apk
+            out/kid.apk
+          generate_release_notes: true

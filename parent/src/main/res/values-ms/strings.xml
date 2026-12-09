@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shadow Parent</string>
+    <string name="account">Akaun</string>
+    <string name="add">Tambah</string>
+    <string name="add_child">Tambah anak</string>
+    <string name="add_schedule">Tambah jadual</string>
+    <string name="edit_schedule">Ubah jadual</string>
+    <string name="amount">Jumlah</string>
+    <string name="apps_empty">Telefon anak belum hantar senarai app. Buka Shadow Kid di telefon itu dan tunggu seminit.</string>
+    <string name="apps_intro">Tandakan app yang kekal boleh dibuka walaupun telefon dikunci (contoh: telefon, Quran, app sekolah).</string>
+    <string name="auto_mode">Auto</string>
+    <string name="cap_hint">Had bintang yang anak boleh dapat dari game dalam sehari. Bintang dari tugasan yang ibu bapa beri tiada had.</string>
+    <string name="child_name">Nama anak</string>
+    <string name="cmd_hint">Kunci: kekal terkunci sehingga ibu bapa ubah. Buka: bebas guna sehingga ibu bapa ubah. Auto: ikut jadual dan masa yang diberi atau dibeli anak dengan bintang dan permata.</string>
+    <string name="confirm_delete">Padam profil anak ini dan tetapannya?</string>
+    <string name="confirm_repair">Cipta kod pairing baharu? Telefon yang dipasangkan sekarang akan diputuskan.</string>
+    <string name="confirm_unpair">Putuskan telefon ini daripada profil anak?</string>
+    <string name="create">Cipta</string>
+    <string name="custom_points">Mata tersuai</string>
+    <string name="daily_cap">Had bintang sehari dari game</string>
+    <string name="delete_child">Padam anak</string>
+    <string name="device_title">Telefon</string>
+    <string name="earned_today">Bintang dari game hari ini: %1$d daripada %2$d</string>
+    <string name="email">E-mel</string>
+    <string name="error_load">Tidak dapat memuatkan data keluarga</string>
+    <string name="every_day">Setiap hari</string>
+    <string name="family_name">Nama keluarga</string>
+    <string name="fine">Tolak</string>
+    <string name="footer">Dibuat dengan penuh kasih untuk anak-anak kita.</string>
+    <string name="give">Beri</string>
+    <string name="grant_custom">Lain-lain (minit)</string>
+    <string name="grant_minutes">Beri masa bermain (minit):</string>
+    <string name="grant_title">Beri masa</string>
+    <string name="kid_version">Versi app anak: %1$s</string>
+    <string name="lock_app">Kunci app ini sekarang</string>
+    <string name="lock_now">Kunci</string>
+    <string name="login">Log masuk</string>
+    <string name="login_intro">Kawal masa skrin anak-anak kita. Log masuk atau daftar akaun ibu bapa.</string>
+    <string name="minutes">minit</string>
+    <string name="never_seen">Belum pernah dilihat dalam talian</string>
+    <string name="no_children">Belum ada anak. Tekan Tambah anak, kemudian masukkan kod pairing di telefon anak.</string>
+    <string name="not_paired">Belum dipasangkan dengan telefon</string>
+    <string name="note">Catatan</string>
+    <string name="offline">luar talian</string>
+    <string name="pair_code_btn">Kod pairing</string>
+    <string name="pair_error">Gagal cipta kod. Periksa internet dan cuba lagi.</string>
+    <string name="pair_steps">Pasang Shadow Kid di telefon anak dan masukkan kod ini.</string>
+    <string name="pair_title">Pasangkan telefon anak</string>
+    <string name="pair_valid">Sah selama 10 minit.</string>
+    <string name="password">Kata laluan</string>
+    <string name="password_hint">Guna e-mel dan kata laluan yang sama di telefon pasangan untuk uruskan keluarga bersama.</string>
+    <string name="pin_change">Tukar PIN (biar kosong jika tidak mahu tukar)</string>
+    <string name="pin_hint">PIN melindungi app ini dan membuka telefon anak. 4 hingga 8 digit.</string>
+    <string name="pin_mismatch">PIN mesti sama dan 4 hingga 8 digit</string>
+    <string name="pin_new">PIN</string>
+    <string name="pin_repeat">Ulang PIN</string>
+    <string name="preset_bath">Tidak mandi</string>
+    <string name="preset_clean">Kemas rumah</string>
+    <string name="preset_help">Tolong ibu atau ayah</string>
+    <string name="preset_label">Nama tugasan</string>
+    <string name="preset_late">Bangun lambat</string>
+    <string name="preset_prayer">Tidak solat</string>
+    <string name="presets_title">Senarai hadiah dan denda</string>
+    <string name="protection_off">Perlindungan tidak aktif di telefon anak</string>
+    <string name="protection_on">Perlindungan aktif</string>
+    <string name="quick_actions">Hadiah dan denda pantas</string>
+    <string name="rates_hint">Berapa lama masa bermain bagi satu bintang atau satu permata.</string>
+    <string name="rates_title">Nilai bintang dan permata</string>
+    <string name="register">Daftar akaun</string>
+    <string name="repair">Kod pairing baharu (tukar telefon)</string>
+    <string name="reset_time">Kosongkan baki masa</string>
+    <string name="retry">Cuba lagi</string>
+    <string name="sched_end">Tamat pada</string>
+    <string name="sched_from">Dari</string>
+    <string name="sched_label">Nama (contoh: Maghrib, Waktu tidur)</string>
+    <string name="sched_start">Mula pada</string>
+    <string name="sched_to">Hingga</string>
+    <string name="schedule_intro">Semasa jadual, telefon dikunci sendiri walaupun anak masih ada baki masa. App yang dibenarkan kekal terbuka.</string>
+    <string name="search">Cari</string>
+    <string name="seen_ago">Dilihat %1$s lalu</string>
+    <string name="settings">Tetapan</string>
+    <string name="setup_create">Cipta keluarga</string>
+    <string name="setup_intro">Pilih nama keluarga dan PIN. PIN melindungi app ini dan membuka telefon anak.</string>
+    <string name="setup_title">Selamat datang!</string>
+    <string name="sign_out">Log keluar</string>
+    <string name="st_no_time">Dikunci · tiada baki masa bermain</string>
+    <string name="st_parent_lock">Dikunci oleh ibu bapa</string>
+    <string name="st_parent_unlock">Dibuka oleh ibu bapa</string>
+    <string name="st_schedule">Dikunci · %1$s (hingga %2$s)</string>
+    <string name="st_time_left">Dibuka · baki %1$s (hingga %2$s)</string>
+    <string name="state_now">Sekarang</string>
+    <string name="tab_apps">App dibenarkan</string>
+    <string name="tab_control">Kawalan</string>
+    <string name="tab_manage">Urus</string>
+    <string name="tab_points">Mata</string>
+    <string name="tab_schedule">Jadual</string>
+    <string name="timer_title">Masa bermain</string>
+    <string name="tpl_isya">Isyak</string>
+    <string name="tpl_maghrib">Maghrib</string>
+    <string name="tpl_sleep">Waktu tidur</string>
+    <string name="unlock_now">Buka</string>
+    <string name="unlock_until">Buka sehingga jam…</string>
+    <string name="unlock_until_title">Buka sehingga</string>
+    <string name="unpair">Putuskan telefon</string>
+    <string-array name="day_short">
+        <item>Ahd</item>
+        <item>Isn</item>
+        <item>Sel</item>
+        <item>Rab</item>
+        <item>Kha</item>
+        <item>Jum</item>
+        <item>Sab</item>
+    </string-array>
+</resources>

@@ -1,0 +1,161 @@
+package com.shadowparent.kid
+
+import android.app.Application
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings
+import com.shadowparent.core.AppInfo
+import com.shadowparent.core.Child
+import com.shadowparent.core.PairResult
+import com.shadowparent.core.Repo
+import com.shadowparent.core.TrustedClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Tiny wrapper around SharedPreferences for the pairing + the "parent session" (temporary full unlock via PIN). */
+class KidPrefs(ctx: Context) {
+    private val sp = ctx.applicationContext.getSharedPreferences("kid_prefs", Context.MODE_PRIVATE)
+
+    var familyId: String?
+        get() = sp.getString("fid", null)
+        set(v) { sp.edit().putString("fid", v).apply() }
+
+    var childId: String?
+        get() = sp.getString("cid", null)
+        set(v) { sp.edit().putString("cid", v).apply() }
+
+    val paired: Boolean get() = !familyId.isNullOrEmpty() && !childId.isNullOrEmpty()
+
+    /** While TrustedClock.now() < this, nothing is blocked (a parent entered the PIN on this phone). */
+    var parentSessionUntil: Long
+        get() = sp.getLong("psu", 0L)
+        set(v) { sp.edit().putLong("psu", v).apply() }
+
+    fun clearPairing() {
+        sp.edit().remove("fid").remove("cid").remove("psu").apply()
+    }
+}
+
+object Permissions {
+    fun accessibilityOn(ctx: Context): Boolean {
+        val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?: return false
+        val me = ComponentName(ctx, GuardService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+
+    fun adminActive(ctx: Context): Boolean {
+        val dpm = ctx.getSystemService(DevicePolicyManager::class.java) ?: return false
+        return dpm.isAdminActive(ComponentName(ctx, KidAdminReceiver::class.java))
+    }
+
+    fun batteryOk(ctx: Context): Boolean {
+        val pm = ctx.getSystemService(PowerManager::class.java) ?: return false
+        return pm.isIgnoringBatteryOptimizations(ctx.packageName)
+    }
+
+    fun protectionOk(ctx: Context): Boolean = accessibilityOn(ctx) && adminActive(ctx)
+}
+
+class KidApp : Application() {
+
+    companion object {
+        lateinit var instance: KidApp
+            private set
+
+        /** Live copy of this child's Firestore document (also used by the blocking service). */
+        val child = MutableStateFlow<Child?>(null)
+        val paired = MutableStateFlow(false)
+
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        private var syncJob: Job? = null
+    }
+
+    lateinit var prefs: KidPrefs
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        prefs = KidPrefs(this)
+        paired.value = prefs.paired
+        startSync()
+    }
+
+    fun onPaired(r: PairResult) {
+        prefs.familyId = r.familyId
+        prefs.childId = r.childId
+        // A parent is holding the phone right now: leave 15 minutes to finish setup (accessibility etc.).
+        prefs.parentSessionUntil = TrustedClock.now() + 15 * 60_000L
+        paired.value = true
+        startSync()
+    }
+
+    fun unpairLocal() {
+        syncJob?.cancel()
+        prefs.clearPairing()
+        child.value = null
+        paired.value = false
+    }
+
+    fun startSync() {
+        val fid = prefs.familyId ?: return
+        val cid = prefs.childId ?: return
+        syncJob?.cancel()
+        syncJob = scope.launch {
+            try { Repo.signInAnonymously() } catch (e: Exception) { /* offline: cached session is used */ }
+
+            launch {
+                Repo.observeChildAsKid(fid, cid).collect { c ->
+                    if (c == null) {
+                        if (Repo.uid != null) unpairLocal()
+                    } else {
+                        child.value = c
+                    }
+                }
+            }
+            launch {
+                while (isActive) {
+                    val ok = Permissions.protectionOk(instance)
+                    try { Repo.heartbeat(fid, cid, ok, BuildConfig.VERSION_NAME) } catch (e: Exception) { /* retry later */ }
+                    delay(120_000L)
+                }
+            }
+            launch {
+                delay(6_000L)
+                while (isActive) {
+                    syncApps(fid, cid)
+                    delay(6 * 3_600_000L)
+                }
+            }
+        }
+    }
+
+    private suspend fun syncApps(fid: String, cid: String) {
+        val apps = withContext(Dispatchers.Default) { launchableApps(instance) }
+        val known = child.value?.installedApps?.map { it.pkg }?.toSet()
+        if (known == apps.map { it.pkg }.toSet()) return
+        try { Repo.updateInstalledApps(fid, cid, apps) } catch (e: Exception) { /* retry later */ }
+    }
+
+    private fun launchableApps(ctx: Context): List<AppInfo> {
+        val pm = ctx.packageManager
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(i, 0)
+            .map { AppInfo(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+            .filter { it.pkg != ctx.packageName }
+            .distinctBy { it.pkg }
+            .sortedBy { it.label.lowercase() }
+            .take(400)
+    }
+}

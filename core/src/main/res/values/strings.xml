@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="yes">Yes</string>
+    <string name="save">Save</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="language">Language</string>
+    <string name="about">About and updates</string>
+    <string name="history">History</string>
+    <string name="star">Stars</string>
+    <string name="gem">Gems</string>
+    <string name="kind_earn">Earned (game)</string>
+    <string name="kind_redeem">Play time bought</string>
+    <string name="kind_reward">Reward</string>
+    <string name="kind_fine">Deduction</string>
+    <string name="pin_enter">Enter family PIN</string>
+    <string name="pin_wrong">Wrong PIN, please try again</string>
+    <string name="fmt_hm">%1$dh %2$dm</string>
+    <string name="fmt_m">%1$d min</string>
+    <string name="update_title">App update</string>
+    <string name="update_current">Current version: %1$s</string>
+    <string name="update_check">Check for update</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_latest">You have the latest version.</string>
+    <string name="update_failed">Could not check or download. Check your internet.</string>
+    <string name="update_available">New version available: %1$s</string>
+    <string name="update_install">Download and install</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_ready">Downloaded. If the installer did not open, tap below.</string>
+</resources>

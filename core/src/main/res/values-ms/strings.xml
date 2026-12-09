@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cancel">Batal</string>
+    <string name="ok">OK</string>
+    <string name="yes">Ya</string>
+    <string name="save">Simpan</string>
+    <string name="close">Tutup</string>
+    <string name="back">Kembali</string>
+    <string name="language">Bahasa</string>
+    <string name="about">Tentang dan kemas kini</string>
+    <string name="history">Sejarah</string>
+    <string name="star">Bintang</string>
+    <string name="gem">Permata</string>
+    <string name="kind_earn">Dapat (game)</string>
+    <string name="kind_redeem">Beli masa bermain</string>
+    <string name="kind_reward">Hadiah</string>
+    <string name="kind_fine">Tolakan</string>
+    <string name="pin_enter">Masukkan PIN keluarga</string>
+    <string name="pin_wrong">PIN salah, cuba lagi</string>
+    <string name="fmt_hm">%1$dj %2$dm</string>
+    <string name="fmt_m">%1$d minit</string>
+    <string name="update_title">Kemas kini app</string>
+    <string name="update_current">Versi semasa: %1$s</string>
+    <string name="update_check">Semak kemas kini</string>
+    <string name="update_checking">Menyemak…</string>
+    <string name="update_latest">Anda sudah ada versi terkini.</string>
+    <string name="update_failed">Gagal semak atau muat turun. Periksa internet.</string>
+    <string name="update_available">Versi baharu tersedia: %1$s</string>
+    <string name="update_install">Muat turun dan pasang</string>
+    <string name="update_downloading">Memuat turun… %1$d%%</string>
+    <string name="update_ready">Siap dimuat turun. Jika pemasang tidak terbuka, tekan di bawah.</string>
+</resources>
