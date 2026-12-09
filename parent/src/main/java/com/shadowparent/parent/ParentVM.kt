@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.net.Uri
 import com.shadowparent.core.Avatars
+import com.shadowparent.core.ApiException
 import com.shadowparent.core.AppRequest
 
 data class PairingUi(val childId: String, val code: String?, val error: Boolean)
@@ -86,6 +87,9 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
         try {
             val fid = Repo.findFamilyId(uid)
             if (fid == null) auth.value = Auth.NoFamily else startFamily(fid)
+        } catch (e: ApiException) {
+            // the saved login is no longer valid: go to the sign in screen instead of a dead end
+            auth.value = if (e.code == "no_session") Auth.SignedOut else Auth.Failed(e.localizedMessage ?: "error")
         } catch (e: Exception) {
             auth.value = Auth.Failed(e.localizedMessage ?: "error")
         }
