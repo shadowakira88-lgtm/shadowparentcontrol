@@ -21,10 +21,10 @@ object Net {
         val req = Request.Builder().url("https://github.com/$repo/releases/latest").build()
         noRedirect.newCall(req).execute().use { r ->
             val loc = r.header("Location")
-                ?: throw IOException(if (r.code == 404) "Repo tidak dijumpai" else "HTTP ${r.code}")
+                ?: throw IOException(if (r.code == 404) "Repo not found" else "HTTP ${r.code}")
             val marker = "/releases/tag/"
             val i = loc.indexOf(marker)
-            if (i < 0) throw IOException("Belum ada release")
+            if (i < 0) throw IOException("No release yet")
             return Uri.decode(loc.substring(i + marker.length).trimEnd('/'))
         }
     }

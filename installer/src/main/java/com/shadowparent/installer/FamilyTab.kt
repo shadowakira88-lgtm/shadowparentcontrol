@@ -63,19 +63,19 @@ private fun LoginForm() {
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Log masuk dengan akaun Shadow Parent", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-        Text("E-mel dan kata laluan yang sama seperti di Shadow Parent.", fontSize = 13.sp, color = MutedC)
+        Text("Sign in with your Shadow Parent account", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        Text("Same email and password as in Shadow Parent.", fontSize = 13.sp, color = MutedC)
         OutlinedTextField(
             value = email, onValueChange = { email = it }, singleLine = true,
-            label = { Text("E-mel") }, modifier = Modifier.fillMaxWidth()
+            label = { Text("Email") }, modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = pw, onValueChange = { pw = it }, singleLine = true,
-            label = { Text("Kata laluan") }, visualTransformation = PasswordVisualTransformation(),
+            label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()
         )
         if (error != null) Text(error.orEmpty(), color = BadC, fontSize = 13.sp)
-        FocusButton(if (busy) "Sila tunggu..." else "Log masuk", Accent, enabled = !busy && email.isNotBlank() && pw.isNotEmpty()) {
+        FocusButton(if (busy) "Please wait..." else "Sign in", Accent, enabled = !busy && email.isNotBlank() && pw.isNotEmpty()) {
             busy = true
             error = null
             scope.launch {
@@ -84,7 +84,7 @@ private fun LoginForm() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    error = e.localizedMessage ?: "Gagal log masuk"
+                    error = e.localizedMessage ?: "Sign in failed"
                 }
                 busy = false
             }
@@ -104,11 +104,11 @@ private fun FamilyList(uid: String) {
     LaunchedEffect(uid) {
         try {
             val fid = Repo.findFamilyId(uid)
-            if (fid == null) error = "Belum ada keluarga. Sediakan dahulu di Shadow Parent." else Repo.observeChildren(fid).collect { kids = it }
+            if (fid == null) error = "No family yet. Set it up in Shadow Parent first." else Repo.observeChildren(fid).collect { kids = it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.localizedMessage ?: "Tak dapat muat keluarga"
+            error = e.localizedMessage ?: "Could not load the family"
         }
     }
 
@@ -119,7 +119,7 @@ private fun FamilyList(uid: String) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBg).padding(14.dp)
             ) {
-                Text("📱 Telefon ini", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("📱 This phone", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 Text(Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL, fontSize = 13.sp, color = MutedC)
                 apps.filter { it.installed != null }.forEach {
                     Text("${it.entry.name}  ${it.installed}", fontSize = 12.sp, color = MutedC)
@@ -129,7 +129,7 @@ private fun FamilyList(uid: String) {
         if (error != null) item { Text(error.orEmpty(), color = BadC, fontSize = 13.sp) }
         if (info != null) item { Text(info.orEmpty(), color = WarnC, fontSize = 13.sp) }
         val list = kids
-        if (list == null && error == null) item { Text("Memuat telefon keluarga...", color = MutedC, fontSize = 13.sp) }
+        if (list == null && error == null) item { Text("Loading family phones...", color = MutedC, fontSize = 13.sp) }
         items(list.orEmpty(), key = { it.id }) { c ->
             val needsUpdate = c.paired() && c.appVersion.isNotBlank() && latestKid != null && Versions.isNewer(latestKid, c.appVersion)
             Column(
@@ -138,23 +138,23 @@ private fun FamilyList(uid: String) {
             ) {
                 Text("${c.emoji} ${c.name}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 if (!c.paired()) {
-                    Text("Belum dipasangkan dengan telefon", fontSize = 13.sp, color = MutedC)
+                    Text("Not paired with a phone yet", fontSize = 13.sp, color = MutedC)
                 } else {
-                    Text(c.deviceName.ifBlank { "Telefon anak" }, fontSize = 13.sp, color = MutedC)
+                    Text(c.deviceName.ifBlank { "Kid phone" }, fontSize = 13.sp, color = MutedC)
                     Text(seenText(c), fontSize = 12.sp, color = MutedC)
                     Text(
-                        if (c.protection) "✅ Perlindungan aktif" else "⚠️ Perlindungan tidak aktif",
+                        if (c.protection) "✅ Protection is on" else "⚠️ Protection is off",
                         fontSize = 12.sp, color = if (c.protection) Color(0xFF7BE0A0) else BadC
                     )
                     Text(
-                        "Shadow Kid ${c.appVersion.ifBlank { "?" }}" + if (latestKid != null) "  |  terkini ${Versions.show(latestKid)}" else "",
+                        "Shadow Kid ${c.appVersion.ifBlank { "?" }}" + if (latestKid != null) "  |  latest ${Versions.show(latestKid)}" else "",
                         fontSize = 13.sp, color = if (needsUpdate) WarnC else Color(0xFF7BE0A0)
                     )
                     Spacer(Modifier.height(6.dp))
                     when {
                         c.id in asked || (needsUpdate && c.updateReq > 0 && TrustedClock.now() - c.updateReq < 10 * 60_000L) ->
-                            Text("Permintaan dihantar. Telefon anak akan memuat turun dan menyiapkan kemas kini.", fontSize = 12.sp, color = WarnC)
-                        needsUpdate -> FocusButton("Kemas kini Shadow Kid", GreenC) {
+                            Text("Request sent. The kid phone will download the update and get it ready.", fontSize = 12.sp, color = WarnC)
+                        needsUpdate -> FocusButton("Update Shadow Kid", GreenC) {
                             scope.launch {
                                 try {
                                     Repo.requestKidUpdate(c.id)
@@ -163,17 +163,17 @@ private fun FamilyList(uid: String) {
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    info = "Gagal hantar permintaan: ${e.localizedMessage}"
+                                    info = "Could not send the request: ${e.localizedMessage}"
                                 }
                             }
                         }
-                        latestKid != null && c.appVersion.isNotBlank() -> Text("Terkini", fontSize = 12.sp, color = Color(0xFF7BE0A0))
+                        latestKid != null && c.appVersion.isNotBlank() -> Text("Up to date", fontSize = 12.sp, color = Color(0xFF7BE0A0))
                     }
                 }
             }
         }
         item {
-            FocusButton("Log keluar", Color(0xFF4A3AA8)) { Repo.signOut() }
+            FocusButton("Sign out", Color(0xFF4A3AA8)) { Repo.signOut() }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -182,12 +182,12 @@ private fun FamilyList(uid: String) {
 private fun Child.paired() = deviceUid != null
 
 private fun seenText(c: Child): String {
-    if (c.lastSeen <= 0L) return "Belum pernah dilihat"
+    if (c.lastSeen <= 0L) return "Never seen"
     val min = ((System.currentTimeMillis() - c.lastSeen) / 60_000L).coerceAtLeast(0L)
     return when {
-        min < 1 -> "Dilihat sebentar tadi"
-        min < 60 -> "Dilihat $min minit lalu"
-        min < 1440 -> "Dilihat ${min / 60} jam lalu"
-        else -> "Dilihat " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(c.lastSeen))
+        min < 1 -> "Seen just now"
+        min < 60 -> "Seen $min min ago"
+        min < 1440 -> "Seen ${min / 60} h ago"
+        else -> "Seen " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(c.lastSeen))
     }
 }

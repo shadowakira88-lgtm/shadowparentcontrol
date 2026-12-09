@@ -33,8 +33,8 @@ data class AppState(
 
 /** All state of the screen lives here so it survives rotation and install callbacks. */
 object Store {
-    const val DOWNLOADING = "Memuat turun..."
-    const val INSTALLING = "Memasang..."
+    const val DOWNLOADING = "Downloading..."
+    const val INSTALLING = "Installing..."
 
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -76,7 +76,7 @@ object Store {
                 // The family has now seen this list, so no "new app" notification for these.
                 Notifier.markSeen(app, entries)
             } catch (e: Exception) {
-                message.value = "Tak dapat muat senarai app: ${e.message}"
+                message.value = "Cannot load the app list: ${e.message}"
             } finally {
                 loading.value = false
             }
@@ -106,15 +106,15 @@ object Store {
             return
         }
         val tag = st.latest ?: run {
-            message.value = "${st.entry.name}: ${st.error ?: "belum ada versi, tekan Semak"}"
+            message.value = "${st.entry.name}: ${st.error ?: "no version found yet, tap Check"}"
             return
         }
         if (apps.value.any { it.busy }) {
-            message.value = "Tunggu pemasangan semasa siap dulu"
+            message.value = "Wait for the current install to finish"
             return
         }
         if (!app.packageManager.canRequestPackageInstalls()) {
-            message.value = "Benarkan \"Pasang app tidak dikenali\" untuk Family Installer, kemudian tekan semula"
+            message.value = "Allow \"Install unknown apps\" for Family Installer, then tap again"
             try {
                 app.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
@@ -142,7 +142,7 @@ object Store {
         if (st.entry.pkg == Catalog.SELF_PKG) return
         val i = app.packageManager.getLaunchIntentForPackage(st.entry.pkg)
         if (i == null) {
-            message.value = "${st.entry.name} tiada skrin untuk dibuka"
+            message.value = "${st.entry.name} has no screen to open"
         } else {
             app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -155,8 +155,8 @@ object Store {
         val url = "https://github.com/${e.repo}/releases/download/${Uri.encode(tag)}/${e.asset}"
         val req = Request.Builder().url(url).header("Accept-Encoding", "identity").build()
         Net.http.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) throw IOException("Muat turun gagal (HTTP ${r.code}), adakah ${e.asset} ada dalam release?")
-            val body = r.body ?: throw IOException("Respons kosong")
+            if (!r.isSuccessful) throw IOException("Download failed (HTTP ${r.code}), is ${e.asset} in the release?")
+            val body = r.body ?: throw IOException("Empty response")
             val total = body.contentLength()
             var done = 0L
             var last = 0L
@@ -176,7 +176,7 @@ object Store {
                     }
                 }
             }
-            if (total > 0 && done != total) throw IOException("Muat turun terputus, cuba lagi")
+            if (total > 0 && done != total) throw IOException("Download interrupted, try again")
         }
         return out
     }
@@ -190,6 +190,6 @@ object Store {
     fun onInstallFailed(pkg: String, reason: String?) {
         patch(pkg) { it.copy(busy = false, note = null) }
         val name = apps.value.firstOrNull { it.entry.pkg == pkg }?.entry?.name ?: pkg
-        message.value = "$name: ${reason ?: "pemasangan dibatalkan"}"
+        message.value = "$name: ${reason ?: "install cancelled"}"
     }
 }

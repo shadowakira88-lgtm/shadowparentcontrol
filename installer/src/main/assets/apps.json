@@ -5,14 +5,14 @@
       "pkg": "com.shadowparent.parent",
       "repo": "shadowakira88-lgtm/shadowparentcontrol",
       "asset": "parent.apk",
-      "desc": "Telefon ibu bapa: kunci, beri masa, jadual dan ganjaran bintang"
+      "desc": "Parent phone: lock, give time, schedules and star rewards"
     },
     {
       "name": "Shadow Kid",
       "pkg": "com.shadowparent.kid",
       "repo": "shadowakira88-lgtm/shadowparentcontrol",
       "asset": "kid.apk",
-      "desc": "Telefon anak: tebus masa skrin dengan bintang dan permata"
+      "desc": "Kid phone: earn screen time with stars and gems"
     }
   ]
 }

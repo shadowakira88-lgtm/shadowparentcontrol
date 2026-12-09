@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Family Installer</string>
-    <string name="channel_name">Update dan app baharu</string>
+    <string name="channel_name">Updates and new apps</string>
     <string name="notif_title">Family Installer</string>
-    <string name="notif_new">App baharu: %1$s</string>
+    <string name="notif_new">New app: %1$s</string>
     <string name="notif_update">Update: %1$s %2$s</string>
-    <string name="notif_summary">%1$d perkara baharu untuk keluarga kita</string>
+    <string name="notif_summary">%1$d new things for our family</string>
 </resources>

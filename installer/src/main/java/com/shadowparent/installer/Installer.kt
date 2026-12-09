@@ -53,7 +53,7 @@ class InstallReceiver : BroadcastReceiver() {
                 if (confirm != null) {
                     context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else {
-                    Store.onInstallFailed(pkg, "sistem tidak memaparkan skrin pemasangan")
+                    Store.onInstallFailed(pkg, "the system did not show the install screen")
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> Store.onInstalled(pkg)
@@ -62,7 +62,7 @@ class InstallReceiver : BroadcastReceiver() {
                 val hint = when {
                     raw == null -> null
                     raw.contains("INCOMPATIBLE", true) || raw.contains("signature", true) ->
-                        "$raw. Salinan yang dipasang ditandatangani dengan kunci lain, buang sekali kemudian pasang semula"
+                        "$raw. The installed copy was signed with another key, uninstall it once and install again"
                     else -> raw
                 }
                 Store.onInstallFailed(pkg, hint)

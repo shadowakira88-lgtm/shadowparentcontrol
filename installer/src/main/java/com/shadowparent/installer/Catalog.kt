@@ -29,7 +29,7 @@ object Catalog {
         pkg = SELF_PKG,
         repo = "shadowakira88-lgtm/shadowparentcontrol",
         asset = "installer.apk",
-        desc = "App ini. Pasang dan kemas kini semua app keluarga kita",
+        desc = "This app. Installs and updates all our family apps",
     )
 
     fun parse(text: String): List<AppEntry> {

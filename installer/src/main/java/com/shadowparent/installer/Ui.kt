@@ -105,9 +105,9 @@ fun Root() {
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Family Installer", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("Untuk keluarga kita  |  versi ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = Muted)
+                Text("For our family  |  version ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = Muted)
             }
-            FocusButton(if (loading) "Menyemak..." else "Semak", Blue, enabled = !loading) { Store.refresh() }
+            FocusButton(if (loading) "Checking..." else "Check", Blue, enabled = !loading) { Store.refresh() }
         }
 
         if (selfUpdate != null) {
@@ -120,7 +120,7 @@ fun Root() {
                     .padding(14.dp),
             ) {
                 Text(
-                    "Update Family Installer: ${selfUpdate.installed} -> ${Versions.show(selfUpdate.latest.orEmpty())}",
+                    "Family Installer update: ${selfUpdate.installed} -> ${Versions.show(selfUpdate.latest.orEmpty())}",
                     color = Warn,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -146,8 +146,8 @@ fun Root() {
         }
 
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FocusButton("Aplikasi", if (tab == 0) Blue else Color(0xFF3A3170)) { tab = 0 }
-            FocusButton("Keluarga", if (tab == 1) Blue else Color(0xFF3A3170)) { tab = 1 }
+            FocusButton("Apps", if (tab == 0) Blue else Color(0xFF3A3170)) { tab = 0 }
+            FocusButton("Family", if (tab == 1) Blue else Color(0xFF3A3170)) { tab = 1 }
         }
 
         if (tab == 0) {
@@ -190,10 +190,10 @@ private fun AppRow(st: AppState) {
             Spacer(Modifier.height(10.dp))
             if (st.note == Store.DOWNLOADING) {
                 LinearProgressIndicator(progress = { st.progress }, modifier = Modifier.fillMaxWidth())
-                Text("Memuat turun ${(st.progress * 100).toInt()}%", fontSize = 12.sp, color = Muted)
+                Text("Downloading ${(st.progress * 100).toInt()}%", fontSize = 12.sp, color = Muted)
             } else {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(st.note ?: "Sedang berjalan...", fontSize = 12.sp, color = Muted)
+                Text(st.note ?: "Working...", fontSize = 12.sp, color = Muted)
             }
         }
     }
@@ -203,12 +203,12 @@ private fun AppRow(st: AppState) {
 private fun VersionLine(st: AppState) {
     val latest = st.latest?.let { Versions.show(it) }
     val (text, color) = when {
-        st.installed == null && latest != null -> "Belum dipasang  |  Terkini $latest" to Muted
-        st.installed == null -> (if (st.checking) "Belum dipasang  |  menyemak..." else "Belum dipasang") to Muted
-        st.hasUpdate -> "Dipasang ${st.installed}  ->  $latest tersedia" to Warn
-        latest != null -> "Dipasang ${st.installed}  |  terkini" to Color(0xFF7BE0A0)
-        st.checking -> "Dipasang ${st.installed}  |  menyemak..." to Muted
-        else -> "Dipasang ${st.installed}" to Muted
+        st.installed == null && latest != null -> "Not installed  |  Latest $latest" to Muted
+        st.installed == null -> (if (st.checking) "Not installed  |  checking..." else "Not installed") to Muted
+        st.hasUpdate -> "Installed ${st.installed}  ->  $latest available" to Warn
+        latest != null -> "Installed ${st.installed}  |  up to date" to Color(0xFF7BE0A0)
+        st.checking -> "Installed ${st.installed}  |  checking..." to Muted
+        else -> "Installed ${st.installed}" to Muted
     }
     Text(text, fontSize = 13.sp, color = color)
 }
@@ -218,10 +218,10 @@ private fun RowAction(st: AppState) {
     val pkg = st.entry.pkg
     when {
         st.busy -> Unit
-        st.installed == null -> FocusButton("Pasang", Blue, enabled = st.latest != null) { Store.action(pkg) }
+        st.installed == null -> FocusButton("Install", Blue, enabled = st.latest != null) { Store.action(pkg) }
         st.hasUpdate -> FocusButton("Update", Green) { Store.action(pkg) }
         pkg == Catalog.SELF_PKG -> Unit
-        else -> FocusButton("Buka", Blue) { Store.action(pkg) }
+        else -> FocusButton("Open", Blue) { Store.action(pkg) }
     }
 }
 
