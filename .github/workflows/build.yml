@@ -68,7 +68,9 @@ jobs:
           code=${PIPESTATUS[0]}
           if [ "$code" != "0" ]; then
             # surface compiler errors as annotations so they are visible without downloading logs
-            grep -E "^e: |error:|FAILED|What went wrong|Execution failed|> " build.log | head -40 | while read -r line; do
+            { grep -E "^e: " build.log | sed -e 's#file:///home/runner/work/[^/]*/[^/]*/##' | head -40
+              sed -n '/\* What went wrong/,/\* Try/p' build.log | head -20
+            } | while read -r line; do
               echo "::error::${line}"
             done
           fi
