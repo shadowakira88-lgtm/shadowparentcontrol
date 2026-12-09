@@ -34,3 +34,5 @@ revoke all on function public.sp_kid_ledger(uuid, text, int) from public, anon, 
 revoke all on function public.sp_set_app_allowed(uuid, text, boolean) from public, anon, authenticated;
 grant execute on function public.sp_kid_ledger(uuid, text, int) to anon, authenticated;
 grant execute on function public.sp_set_app_allowed(uuid, text, boolean) to authenticated;
+
+alter function public.sp_server_ms() set search_path = pg_catalog, public;
