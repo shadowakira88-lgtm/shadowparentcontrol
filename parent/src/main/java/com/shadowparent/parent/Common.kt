@@ -215,10 +215,21 @@ fun RequestCards(vm: ParentVM, childId: String?) {
 
 // ------------------------------------------------------------------ biometric
 
-fun biometricAvailable(ctx: Context): Boolean =
+fun biometricAvailable(ctx: Context): Boolean = try {
     BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+} catch (e: Throwable) {
+    false
+}
 
 fun promptBiometric(act: FragmentActivity, title: String, cancel: String, onOk: () -> Unit) {
+    try {
+        showBiometric(act, title, cancel, onOk)
+    } catch (e: Throwable) {
+        // the PIN keypad is always there
+    }
+}
+
+private fun showBiometric(act: FragmentActivity, title: String, cancel: String, onOk: () -> Unit) {
     val info = BiometricPrompt.PromptInfo.Builder()
         .setTitle(title)
         .setNegativeButtonText(cancel)

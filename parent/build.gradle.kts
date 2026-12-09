@@ -66,6 +66,8 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    // biometric 1.1.0 pulls an old fragment that does not match activity 1.9: pin a matching one
+    implementation("androidx.fragment:fragment-ktx:1.8.3")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 }
