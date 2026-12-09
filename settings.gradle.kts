@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "shadowparentcontrol"
-include(":core", ":parent", ":kid")
+include(":core", ":parent", ":kid", ":installer")

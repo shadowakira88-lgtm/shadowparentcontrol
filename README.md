@@ -1,11 +1,12 @@
 # Shadow Parent Control
 
-Kawalan masa skrin untuk anak-anak kita. Dua app Android dalam satu repo:
+Kawalan masa skrin untuk anak-anak kita. App Android dalam satu repo:
 
 | App | Pakej | Untuk |
 |-----|-------|-------|
 | **Shadow Parent** (`parent/`) | `com.shadowparent.parent` | telefon ibu bapa |
 | **Shadow Kid** (`kid/`) | `com.shadowparent.kid` | telefon anak |
+| **Family Installer** (`installer/`) | `com.shadowparent.installer` | senarai semua app keluarga: Pasang / Update / Buka, dan notifikasi bila ada app baharu atau update |
 | `core/` | | kod dikongsi: model, Supabase, PIN, bahasa, kemas kini |
 
 ## Ciri
@@ -39,3 +40,15 @@ Supabase (Postgres). Lihat `supabase/migrations/` untuk jadual, peraturan akses 
 - Telefon anak tiada akaun. Selepas pairing ia memegang token rahsia (disimpan sebagai hash di pelayan) dan hanya boleh memanggil fungsi `sp_kid_*`.
 - Anak menebus / mendapat bintang walaupun luar talian: tindakan disimpan dahulu di telefon, kemudian dihantar. Pelayan menyemak baki dan had harian, dan setiap tindakan ada ID supaya tidak dikira dua kali.
 - Perubahan dari telefon ibu bapa sampai ke telefon anak dalam lebih kurang 10 saat (semakan berkala, bukan push).
+
+## Family Installer
+
+Senarai app keluarga ada dalam `installer/src/main/assets/apps.json`. App membacanya terus dari GitHub, jadi **app baharu = tambah satu entri dan commit** (tak perlu bina installer baharu):
+
+```json
+{ "name": "Nama App", "pkg": "com.contoh.app", "repo": "shadowakira88-lgtm/repo", "asset": "app.apk", "desc": "Fungsi app" }
+```
+
+Setiap 3 jam Family Installer menyemak di latar belakang dan menghantar notifikasi bila ada app baharu dalam senarai atau versi baharu untuk app yang dipasang (sekali sahaja bagi setiap versi). Ia sentiasa menjadi baris pertama dalam senarai dan mengemas kini dirinya sendiri. Rujukan reka bentuk: Elena Installer (repo `elenainstaller`); Family Installer **tidak** ada dalam senarai Elena Installer.
+
+Setiap app mesti menerbitkan APK dalam GitHub Release dan ditandatangani dengan kunci yang sama setiap kali (kunci kongsi `keystore/shadowparent.jks`).

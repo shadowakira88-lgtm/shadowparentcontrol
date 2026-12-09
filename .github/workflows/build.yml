@@ -37,12 +37,12 @@ jobs:
             echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
           fi
 
-      - name: Build both APKs
+      - name: Build all APKs
         run: |
           set +e
           ./gradlew --no-daemon --stacktrace \
             -PappVersionCode=$VERSION_CODE -PappVersionName=$VERSION_NAME \
-            :parent:assembleRelease :kid:assembleRelease 2>&1 | tee build.log
+            :parent:assembleRelease :kid:assembleRelease :installer:assembleRelease 2>&1 | tee build.log
           code=${PIPESTATUS[0]}
           if [ "$code" != "0" ]; then
             # surface compiler errors as annotations so they are visible without downloading logs
@@ -59,6 +59,7 @@ jobs:
           mkdir -p out
           cp parent/build/outputs/apk/release/parent-release.apk out/parent.apk
           cp kid/build/outputs/apk/release/kid-release.apk out/kid.apk
+          cp installer/build/outputs/apk/release/installer-release.apk out/installer.apk
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -75,4 +76,5 @@ jobs:
           files: |
             out/parent.apk
             out/kid.apk
+            out/installer.apk
           generate_release_notes: true

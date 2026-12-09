@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- little house -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,26 L78,46 L72,46 L72,72 L36,72 L36,46 L30,46 Z" />
+    <!-- download arrow cut into the house -->
+    <path
+        android:fillColor="#FF6C4DF6"
+        android:pathData="M50,46 L58,46 L58,56 L64,56 L54,66 L44,56 L50,56 Z" />
+</vector>
