@@ -40,6 +40,9 @@ import com.shadowparent.core.Updater
 import com.shadowparent.core.findActivity
 import kotlinx.coroutines.launch
 import java.io.File
+import com.shadowparent.core.UpState
+import com.shadowparent.core.UpdateManager
+import androidx.compose.runtime.collectAsState
 
 val ShadowPurple = Color(0xFF6C4DF6)
 val ShadowTeal = Color(0xFF00A6A6)
@@ -150,70 +153,65 @@ fun SectionTitle(text: String) {
     )
 }
 
-private sealed interface UpState {
-    data object Idle : UpState
-    data object Checking : UpState
-    data object UpToDate : UpState
-    data class Available(val info: UpdateInfo) : UpState
-    data class Downloading(val pct: Int) : UpState
-    data class Ready(val file: File) : UpState
-    data object Failed : UpState
+private fun mb(b: Long) = b / 1_048_576.0
+
+/** Small banner for the parent home screen: shows up only when a newer version is downloading or ready. */
+@Composable
+fun UpdateBanner() {
+    val ctx = LocalContext.current
+    val st by UpdateManager.state.collectAsState()
+    when (val s = st) {
+        is UpState.Ready -> Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("🔔 " + stringResource(R.string.update_banner_ready, s.info.versionName), fontWeight = FontWeight.Bold)
+                Button(onClick = { Updater.install(ctx, s.file) }) { Text(stringResource(R.string.update_install_now)) }
+            }
+        }
+        is UpState.Downloading -> Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("⬇️ " + stringResource(R.string.update_banner_downloading, s.info.versionName))
+                if (s.total > 0) LinearProgressIndicator(progress = { (s.bytes.toFloat() / s.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+        else -> {}
+    }
 }
 
-/** "Check for update" card: asks GitHub Releases, downloads the APK, opens the installer. */
+/** "Check for update" card. The new APK is normally already downloaded in the background, so Install is instant. */
 @Composable
 fun UpdateCard(repo: String, asset: String, versionCode: Int, versionName: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var state by remember { mutableStateOf<UpState>(UpState.Idle) }
-    var pct by remember { mutableIntStateOf(0) }
+    val st by UpdateManager.state.collectAsState()
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.update_title), fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.update_current, versionName), style = MaterialTheme.typography.bodySmall)
-            when (val s = state) {
+            when (val s = st) {
                 is UpState.Idle, is UpState.Failed, is UpState.UpToDate -> {
                     if (s is UpState.UpToDate) Text(stringResource(R.string.update_latest), color = ShadowGreen)
                     if (s is UpState.Failed) Text(stringResource(R.string.update_failed), color = ShadowRed)
-                    Button(onClick = {
-                        state = UpState.Checking
-                        scope.launch {
-                            state = try {
-                                val info = Updater.check(repo, asset, versionCode)
-                                if (info == null) UpState.UpToDate else UpState.Available(info)
-                            } catch (e: Exception) {
-                                UpState.Failed
-                            }
-                        }
-                    }) { Text(stringResource(R.string.update_check)) }
+                    Button(onClick = { scope.launch { UpdateManager.run(ctx, repo, asset, versionCode) } }) {
+                        Text(stringResource(R.string.update_check))
+                    }
                 }
                 is UpState.Checking -> Text(stringResource(R.string.update_checking))
-                is UpState.Available -> {
-                    Text(stringResource(R.string.update_available, s.info.versionName), fontWeight = FontWeight.Bold)
-                    Button(onClick = {
-                        pct = 0
-                        state = UpState.Downloading(0)
-                        scope.launch {
-                            state = try {
-                                val f = Updater.download(ctx, s.info) { p -> pct = p }
-                                Updater.install(ctx, f)
-                                UpState.Ready(f)
-                            } catch (e: Exception) {
-                                UpState.Failed
-                            }
-                        }
-                    }) { Text(stringResource(R.string.update_install)) }
-                }
                 is UpState.Downloading -> {
-                    Text(stringResource(R.string.update_downloading, pct))
-                    LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.update_available, s.info.versionName), fontWeight = FontWeight.Bold)
+                    if (s.total > 0) {
+                        Text(stringResource(R.string.update_downloading_mb, mb(s.bytes), mb(s.total)))
+                        LinearProgressIndicator(progress = { (s.bytes.toFloat() / s.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Text(stringResource(R.string.update_downloading_unknown, mb(s.bytes)))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 is UpState.Ready -> {
-                    Text(stringResource(R.string.update_ready))
-                    TextButton(onClick = { Updater.install(ctx, s.file) }) {
-                        Text(stringResource(R.string.update_install))
-                    }
+                    Text(stringResource(R.string.update_banner_ready, s.info.versionName), fontWeight = FontWeight.Bold)
+                    Button(onClick = { Updater.install(ctx, s.file) }) { Text(stringResource(R.string.update_install_now)) }
+                    Text(stringResource(R.string.update_installer_note), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

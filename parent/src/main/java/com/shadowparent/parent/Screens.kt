@@ -63,6 +63,7 @@ import com.shadowparent.core.ui.BirthDateButton
 import com.shadowparent.core.ui.ChildAvatar
 import com.shadowparent.core.ui.SchoolInfo
 import java.time.LocalDate
+import com.shadowparent.core.ui.UpdateBanner
 
 @Composable
 fun ParentRoot(vm: ParentVM) {
@@ -253,9 +254,11 @@ fun HomeScreen(vm: ParentVM, onOpenChild: (String) -> Unit, onSettings: () -> Un
             }
         }
     ) { pad ->
+      Column(Modifier.padding(pad).fillMaxSize()) {
+        UpdateBanner()
         if (loaded && children.isEmpty()) {
             Column(
-                Modifier.padding(pad).fillMaxSize().padding(32.dp),
+                Modifier.weight(1f).fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -264,7 +267,7 @@ fun HomeScreen(vm: ParentVM, onOpenChild: (String) -> Unit, onSettings: () -> Un
             }
         } else {
             LazyColumn(
-                modifier = Modifier.padding(pad).fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 96.dp)
             ) {
                 items(children, key = { it.id }) { c ->
@@ -272,6 +275,7 @@ fun HomeScreen(vm: ParentVM, onOpenChild: (String) -> Unit, onSettings: () -> Un
                 }
             }
         }
+      }
     }
 
     if (showAdd) {

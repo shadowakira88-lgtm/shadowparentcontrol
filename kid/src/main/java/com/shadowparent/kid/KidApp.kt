@@ -15,6 +15,7 @@ import com.shadowparent.core.Child
 import com.shadowparent.core.PairResult
 import com.shadowparent.core.Repo
 import com.shadowparent.core.TrustedClock
+import com.shadowparent.core.UpdateManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +99,7 @@ class KidApp : Application() {
         super.onCreate()
         instance = this
         Repo.init(this, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY)
+        UpdateManager.start(this, BuildConfig.GITHUB_REPO, BuildConfig.UPDATE_ASSET, BuildConfig.VERSION_CODE)
         prefs = KidPrefs(this)
         paired.value = prefs.paired
         ContextCompat.registerReceiver(

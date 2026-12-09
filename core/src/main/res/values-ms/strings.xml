@@ -47,4 +47,10 @@
     <string name="photo_remove">Buang gambar</string>
     <string name="photo_saved">Gambar disimpan</string>
     <string name="photo_error">Gambar ini tidak dapat digunakan</string>
+    <string name="update_banner_ready">Versi baharu %1$s sedia dipasang</string>
+    <string name="update_banner_downloading">Memuat turun versi baharu %1$s…</string>
+    <string name="update_install_now">Pasang sekarang</string>
+    <string name="update_downloading_mb">Memuat turun… %1$.1f / %2$.1f MB</string>
+    <string name="update_downloading_unknown">Memuat turun… %1$.1f MB</string>
+    <string name="update_installer_note">Sesetengah telefon (Xiaomi/Redmi) mengimbas app agak lama sebelum memasang. Menunggu itu datang dari telefon, bukan app.</string>
 </resources>

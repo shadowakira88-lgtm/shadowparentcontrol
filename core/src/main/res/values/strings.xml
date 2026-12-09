@@ -47,4 +47,10 @@
     <string name="photo_remove">Remove photo</string>
     <string name="photo_saved">Photo saved</string>
     <string name="photo_error">Could not use that photo</string>
+    <string name="update_banner_ready">New version %1$s is ready to install</string>
+    <string name="update_banner_downloading">Downloading new version %1$s…</string>
+    <string name="update_install_now">Install now</string>
+    <string name="update_downloading_mb">Downloading… %1$.1f / %2$.1f MB</string>
+    <string name="update_downloading_unknown">Downloading… %1$.1f MB</string>
+    <string name="update_installer_note">Some phones (Xiaomi/Redmi) scan the app for a while before installing. That wait is from the phone, not the app.</string>
 </resources>
