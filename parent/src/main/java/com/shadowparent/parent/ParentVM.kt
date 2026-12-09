@@ -27,6 +27,9 @@ import android.net.Uri
 import com.shadowparent.core.Avatars
 import com.shadowparent.core.ApiException
 import com.shadowparent.core.AppRequest
+import com.shadowparent.core.Member
+import com.shadowparent.core.Task
+import com.shadowparent.core.TaskMode
 
 data class PairingUi(val childId: String, val code: String?, val error: Boolean)
 
@@ -45,6 +48,9 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
     val children = MutableStateFlow<List<Child>>(emptyList())
     val childrenLoaded = MutableStateFlow(false)
     val requests = MutableStateFlow<List<AppRequest>>(emptyList())
+    val tasks = MutableStateFlow<List<Task>>(emptyList())
+    val members = MutableStateFlow<List<Member>>(emptyList())
+    private var rawKids: List<Child> = emptyList()
     val pairing = MutableStateFlow<PairingUi?>(null)
     val toast = MutableStateFlow<String?>(null)
 
@@ -69,6 +75,9 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
             family.value = null
             children.value = emptyList()
             requests.value = emptyList()
+            tasks.value = emptyList()
+            members.value = emptyList()
+            rawKids = emptyList()
             childrenLoaded.value = false
             unlocked = false
             return
@@ -96,11 +105,28 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startFamily(fid: String) {
-        jobs += viewModelScope.launch { Repo.observeFamily(fid).collect { family.value = it } }
+        jobs += viewModelScope.launch {
+            Repo.observeFamily(fid).collect {
+                if (it == null && family.value != null) {
+                    // this parent was removed from the family: start again from the family check
+                    family.value = null
+                    uidNow?.let { u -> onUid(u) }
+                } else {
+                    family.value = it
+                }
+            }
+        }
         jobs += viewModelScope.launch {
             Repo.observeChildren(fid).collect {
-                children.value = it
+                rawKids = it
+                publishKids()
                 childrenLoaded.value = true
+            }
+        }
+        jobs += viewModelScope.launch {
+            Repo.observeTasks(fid).collect {
+                tasks.value = it
+                publishKids()
             }
         }
         jobs += viewModelScope.launch {
@@ -113,6 +139,12 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
             }
         }
         auth.value = Auth.Ready
+    }
+
+    /** Children with their open tasks, so the lock state shown here matches the kid phone. */
+    private fun publishKids() {
+        val byKid = tasks.value.groupBy { it.childId }
+        children.value = rawKids.map { it.copy(tasks = byKid[it.id] ?: emptyList()) }
     }
 
     private fun launchSafe(block: suspend () -> Unit) {
@@ -146,6 +178,63 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
         val fid = Repo.createFamily(uid, name, salt, hash, presets)
         startFamily(fid)
         unlocked = true
+    }
+
+    fun joinFamily(code: String) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        try {
+            val fid = Repo.joinFamily(code)
+            startFamily(fid)
+            unlocked = true
+        } catch (e: IllegalStateException) {
+            toast.value = app.getString(
+                when (e.message) {
+                    "too_many" -> R.string.join_err_many
+                    "already_member" -> R.string.join_err_member
+                    else -> R.string.join_err_invalid
+                }
+            )
+        } catch (e: Exception) {
+            toast.value = e.localizedMessage ?: "Error"
+        }
+    }
+
+    fun refreshMembers() = launchSafe {
+        val f = family.value ?: return@launchSafe
+        members.value = Repo.familyMembers(f.id)
+    }
+
+    fun regenCode() = launchSafe {
+        val f = family.value ?: return@launchSafe
+        family.value = f.copy(joinCode = Repo.regenJoinCode(f.id))
+    }
+
+    fun removeMember(m: Member) = launchSafe {
+        val f = family.value ?: return@launchSafe
+        Repo.removeMember(f.id, m.id)
+        members.value = Repo.familyMembers(f.id)
+    }
+
+    fun giveTask(kidIds: List<String>, title: String, stars: Int, gems: Int, mode: TaskMode) = launchSafe {
+        kidIds.forEach { Repo.giveTask(it, title, stars, gems, mode) }
+        val f = family.value ?: return@launchSafe
+        tasks.value = Repo.activeTasks(f.id)
+        publishKids()
+        toast.value = getApplication<Application>().getString(R.string.task_given)
+    }
+
+    fun decideTask(t: Task, approve: Boolean) = launchSafe {
+        Repo.decideTask(t.id, approve)
+        tasks.value = tasks.value.filter { it.id != t.id || !approve }
+        val f = family.value ?: return@launchSafe
+        tasks.value = Repo.activeTasks(f.id)
+        publishKids()
+    }
+
+    fun cancelTask(t: Task) = launchSafe {
+        Repo.cancelTask(t.id)
+        tasks.value = tasks.value.filter { it.id != t.id }
+        publishKids()
     }
 
     fun checkPin(pin: String): Boolean {

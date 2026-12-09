@@ -6,7 +6,10 @@ enum class Currency { STAR, GEM }
 /** APPLOCK = phone stays usable, but every app that is not on the allowed list asks for the parent PIN. */
 enum class Command { AUTO, LOCKED, UNLOCKED, APPLOCK }
 
-enum class Reason { PARENT_LOCK, PARENT_UNLOCK, SCHEDULE, TIME_LEFT, NO_TIME, APP_LOCK, NEW_APP }
+enum class Reason { PARENT_LOCK, PARENT_UNLOCK, SCHEDULE, TIME_LEFT, NO_TIME, APP_LOCK, NEW_APP, TASK }
+
+/** UNLOCK = the phone stays locked until the task is done and approved. REWARD = only adds the reward. */
+enum class TaskMode { UNLOCK, REWARD }
 
 /** days use java.util.Calendar.DAY_OF_WEEK values: 1 = Sunday ... 7 = Saturday. */
 data class Schedule(
@@ -31,7 +34,8 @@ data class Family(
     val dailyCap: Int,
     val pinSalt: String,
     val pinHash: String,
-    val presets: List<Preset>
+    val presets: List<Preset>,
+    val joinCode: String = ""
 )
 
 data class Child(
@@ -64,7 +68,9 @@ data class Child(
     /** 0 = no photo; changes every time the photo changes (used as cache key). */
     val avatarVer: Int = 0,
     /** Set by the parent (Family Installer) to ask the kid phone to update Shadow Kid. */
-    val updateReq: Long = 0L
+    val updateReq: Long = 0L,
+    /** Open tasks (status open or done = waiting for a parent). */
+    val tasks: List<Task> = emptyList()
 ) {
     val paired: Boolean get() = !deviceUid.isNullOrEmpty()
 }
@@ -89,3 +95,19 @@ data class AppRequest(
     val status: String,
     val createdMs: Long
 )
+
+/** status: open / done (waiting for a parent) / approved / cancelled */
+data class Task(
+    val id: String,
+    val familyId: String,
+    val childId: String,
+    val title: String,
+    val stars: Int,
+    val gems: Int,
+    val mode: TaskMode,
+    val status: String,
+    val createdBy: String = "",
+    val createdMs: Long = 0L
+)
+
+data class Member(val id: String, val email: String, val me: Boolean)

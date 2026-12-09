@@ -160,11 +160,35 @@ fun FamilySetupScreen(vm: ParentVM) {
     var pin by rememberSaveable { mutableStateOf("") }
     var pin2 by rememberSaveable { mutableStateOf("") }
     val ok = name.isNotBlank() && pin.length in 4..8 && pin == pin2
+    var join by rememberSaveable { mutableStateOf(false) }
+    var code by rememberSaveable { mutableStateOf("") }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !join, onClick = { join = false }, label = { Text(stringResource(R.string.join_tab_create)) })
+            FilterChip(selected = join, onClick = { join = true }, label = { Text(stringResource(R.string.join_tab_join)) })
+        }
+        if (join) {
+            Text(stringResource(R.string.join_intro))
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter { c -> c.isLetterOrDigit() }.uppercase().take(6) },
+                label = { Text(stringResource(R.string.join_code_label)) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center, letterSpacing = 6.sp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { vm.joinFamily(code) },
+                enabled = code.length == 6,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.join_btn)) }
+            TextButton(onClick = { vm.signOut() }) { Text(stringResource(R.string.sign_out)) }
+            return@Column
+        }
         Text(stringResource(R.string.setup_intro))
         OutlinedTextField(
             value = name, onValueChange = { name = it },
@@ -243,7 +267,7 @@ fun MainNav(vm: ParentVM) {
     var screen by rememberSaveable { mutableStateOf("home") }
     BackHandler(enabled = screen != "home") { screen = "home" }
     if (screen == "settings") {
-        SettingsScreen(vm) { screen = "home" }
+        SettingsScreen(vm, onBack = { screen = "home" }, onOpenChild = { screen = "child:$it" })
     } else if (screen.startsWith("child:")) {
         ChildScreen(vm, screen.removePrefix("child:")) { screen = "home" }
     } else {
@@ -269,7 +293,10 @@ fun HomeScreen(vm: ParentVM, onOpenChild: (String) -> Unit, onSettings: () -> Un
     ) { pad ->
       Column(Modifier.padding(pad).fillMaxSize()) {
         UpdateBanner()
-        Column(Modifier.padding(horizontal = 16.dp)) { RequestCards(vm, null) }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RequestCards(vm, null)
+            TaskCards(vm)
+        }
         if (loaded && children.isEmpty()) {
             Column(
                 Modifier.weight(1f).fillMaxSize().padding(32.dp),

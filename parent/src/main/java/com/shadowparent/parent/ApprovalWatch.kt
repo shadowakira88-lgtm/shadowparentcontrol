@@ -41,13 +41,35 @@ object ApprovalWatch {
         if (Repo.foreground) return
         val uid = Repo.uid ?: return
         val fid = Repo.findFamilyId(uid) ?: return
-        val pending = Repo.pendingRequests(fid)
         val sp = ctx.getSharedPreferences("approval_watch", Context.MODE_PRIVATE)
-        val told = (sp.getStringSet("told", emptySet()) ?: emptySet()).toMutableSet()
-        val fresh = pending.filter { it.id !in told }
-        // keep only ids that are still pending so the set does not grow forever
-        sp.edit().putStringSet("told", (told.filter { id -> pending.any { it.id == id } } + fresh.map { it.id }).toSet()).apply()
-        if (fresh.isEmpty()) return
+
+        val pending = Repo.pendingRequests(fid)
+        val fresh = unseen(sp, "told", pending.map { it.id })
+        if (fresh.isNotEmpty()) {
+            val names = pending.filter { it.id in fresh }.joinToString(", ") { it.label.ifBlank { it.pkg } }
+            notify(
+                ctx, 2001, ctx.getString(R.string.watch_title),
+                ctx.getString(R.string.watch_text, fresh.size, names)
+            )
+        }
+
+        val done = Repo.activeTasks(fid).filter { it.status == "done" }
+        val freshTasks = unseen(sp, "told_tasks", done.map { it.id })
+        if (freshTasks.isNotEmpty()) {
+            val names = done.filter { it.id in freshTasks }.joinToString(", ") { it.title }
+            notify(ctx, 2002, ctx.getString(R.string.watch_task_title), ctx.getString(R.string.watch_task_text, names))
+        }
+    }
+
+    /** Ids not told before. The stored set keeps only ids that are still current, so it never grows forever. */
+    private fun unseen(sp: android.content.SharedPreferences, key: String, current: List<String>): Set<String> {
+        val told = sp.getStringSet(key, emptySet()) ?: emptySet()
+        val fresh = current.filter { it !in told }.toSet()
+        sp.edit().putStringSet(key, (told.filter { it in current } + fresh).toSet()).apply()
+        return fresh
+    }
+
+    private fun notify(ctx: Context, id: Int, title: String, text: String) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -55,16 +77,15 @@ object ApprovalWatch {
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val names = fresh.joinToString(", ") { it.label.ifBlank { it.pkg } }
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_more)
-            .setContentTitle(ctx.getString(R.string.watch_title))
-            .setContentText(ctx.getString(R.string.watch_text, fresh.size, names))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(ctx.getString(R.string.watch_text, fresh.size, names)))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        try { NotificationManagerCompat.from(ctx).notify(2001, n) } catch (e: SecurityException) { /* off */ }
+        try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (e: SecurityException) { /* off */ }
     }
 }
 

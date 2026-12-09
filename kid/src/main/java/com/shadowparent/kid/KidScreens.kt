@@ -55,6 +55,7 @@ import com.shadowparent.core.Currency
 import com.shadowparent.core.LedgerEntry
 import com.shadowparent.core.Policy
 import com.shadowparent.core.Reason
+import com.shadowparent.core.TaskMode
 import com.shadowparent.core.Repo
 import com.shadowparent.core.TrustedClock
 import com.shadowparent.core.fmtClock
@@ -221,6 +222,7 @@ fun KidHome(c: Child, go: (String) -> Unit) {
                     Text(stringResource(R.string.locked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     val why = when (e.reason) {
                         Reason.PARENT_LOCK -> stringResource(R.string.reason_parent)
+                        Reason.TASK -> stringResource(R.string.reason_task)
                         Reason.SCHEDULE -> stringResource(R.string.reason_schedule, e.schedule?.label ?: "", fmtClock(e.untilMs))
                         else -> stringResource(R.string.reason_no_time)
                     }
@@ -242,6 +244,7 @@ fun KidHome(c: Child, go: (String) -> Unit) {
                 }
             }
         }
+        TasksCard(c)
         Button(onClick = { redeem = true }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text("🕒 " + stringResource(R.string.redeem), fontSize = 18.sp)
         }
@@ -271,6 +274,55 @@ fun KidHome(c: Child, go: (String) -> Unit) {
         }
     }
     if (redeem) RedeemDialog(c) { redeem = false }
+}
+
+@Composable
+fun TasksCard(c: Child) {
+    if (c.tasks.isEmpty()) return
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var sent by remember { mutableStateOf(setOf<String>()) }
+    val okMsg = stringResource(R.string.task_sent)
+    val failMsg = stringResource(R.string.task_fail)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("📝 " + stringResource(R.string.tasks_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            c.tasks.forEach { t ->
+                val waiting = t.status == "done" || t.id in sent
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(t.title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    val reward = listOfNotNull(
+                        if (t.stars > 0) "+${t.stars} ⭐" else null,
+                        if (t.gems > 0) "+${t.gems} 💎" else null
+                    ).joinToString("   ")
+                    if (reward.isNotEmpty()) Text(reward, fontSize = 16.sp)
+                    Text(
+                        stringResource(if (t.mode == TaskMode.UNLOCK) R.string.task_unlock_tag else R.string.task_reward_tag),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (waiting) {
+                        Text(stringResource(R.string.task_waiting), fontWeight = FontWeight.Medium)
+                    } else {
+                        Button(onClick = {
+                            scope.launch {
+                                try {
+                                    if (Repo.kidTaskDone(c.id, t.id)) {
+                                        sent = sent + t.id
+                                        Toast.makeText(ctx, okMsg, Toast.LENGTH_SHORT).show()
+                                        KidApp.instance.kickSync()
+                                    } else {
+                                        Toast.makeText(ctx, failMsg, Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (e: Exception) {
+                                    Toast.makeText(ctx, failMsg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }) { Text(stringResource(R.string.task_done_btn)) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

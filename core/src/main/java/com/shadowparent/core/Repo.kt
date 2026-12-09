@@ -283,7 +283,25 @@ object Repo {
         pinHash = o.s("pin_hash") ?: "",
         presets = o.optJSONArray("presets").objects().map {
             Preset(it.s("label") ?: "", parseCurrency(it.s("currency")), it.l("amount").toInt())
-        }
+        },
+        joinCode = o.s("join_code") ?: ""
+    )
+
+    private fun taskMode(s: String?) = if (s == "UNLOCK") TaskMode.UNLOCK else TaskMode.REWARD
+
+    /** Row of sp_tasks (parent). */
+    private fun taskFrom(o: JSONObject) = Task(
+        id = o.s("id") ?: "", familyId = o.s("family_id") ?: "", childId = o.s("child_id") ?: "",
+        title = o.s("title") ?: "", stars = o.l("stars").toInt(), gems = o.l("gems").toInt(),
+        mode = taskMode(o.s("mode")), status = o.s("status") ?: "open",
+        createdBy = o.s("created_by") ?: "", createdMs = isoMs(o.s("created_at"))
+    )
+
+    /** Compact form inside sp_kid_state. */
+    private fun kidTaskFrom(o: JSONObject, cid: String, fid: String) = Task(
+        id = o.s("id") ?: "", familyId = fid, childId = cid,
+        title = o.s("t") ?: "", stars = o.l("s").toInt(), gems = o.l("g").toInt(),
+        mode = taskMode(o.s("m")), status = o.s("st") ?: "open"
     )
 
     /** Works for a row of sp_children (with the family embedded as sp_families) and for the kid state from sp_kid_state. */
@@ -319,7 +337,8 @@ object Repo {
             pairExpires = o.l("pair_expires"),
             birthDate = o.s("birth_date"),
             avatarVer = if (o.has("has_avatar") && !o.b("has_avatar")) 0 else o.l("avatar_ver").toInt(),
-            updateReq = o.l("update_req")
+            updateReq = o.l("update_req"),
+            tasks = o.optJSONArray("tasks").objects().map { kidTaskFrom(it, o.s("id") ?: "", o.s("family_id") ?: "") }
         )
     }
 
@@ -370,6 +389,55 @@ object Repo {
             .put("pin_salt", f.pinSalt).put("pin_hash", f.pinHash)
             .put("presets", JSONArray(f.presets.map { presetJson(it) }))
         authed("PATCH", "/rest/v1/sp_families?id=eq.${q(f.id)}", body.toString())
+    }
+
+    /** Another parent joins this family with its 6 character code. Returns the family id. */
+    suspend fun joinFamily(code: String): String {
+        val o = jsonOrNull(rpc("sp_join_family", JSONObject().put("p_code", code))) ?: throw IllegalStateException("invalid_code")
+        o.s("error")?.let { throw IllegalStateException(it) }
+        return o.getString("family_id")
+    }
+
+    suspend fun regenJoinCode(fid: String): String =
+        rpc("sp_regen_join_code", JSONObject().put("p_family", fid)).trim().trim('"')
+
+    suspend fun familyMembers(fid: String): List<Member> =
+        JSONArray(rpc("sp_family_members", JSONObject().put("p_family", fid))).objects()
+            .map { Member(it.s("id") ?: "", it.s("email") ?: "", it.b("me")) }
+
+    suspend fun removeMember(fid: String, uid: String) {
+        rpc("sp_remove_member", JSONObject().put("p_family", fid).put("p_user", uid))
+    }
+
+    // ---------------------------------------------------------------- tasks
+
+    suspend fun activeTasks(fid: String): List<Task> {
+        val a = JSONArray(authed("GET", "/rest/v1/sp_tasks?select=*&family_id=eq.${q(fid)}&status=in.(open,done)&order=created_at.desc"))
+        return a.objects().map { taskFrom(it) }
+    }
+
+    fun observeTasks(fid: String): Flow<List<Task>> = poll(5_000L) { activeTasks(fid) }
+
+    suspend fun giveTask(cid: String, title: String, stars: Int, gems: Int, mode: TaskMode) {
+        rpc(
+            "sp_give_task",
+            JSONObject().put("p_child", cid).put("p_title", title).put("p_stars", stars).put("p_gems", gems).put("p_mode", mode.name)
+        )
+    }
+
+    suspend fun decideTask(id: String, approve: Boolean) {
+        rpc("sp_decide_task", JSONObject().put("p_task", id).put("p_approve", approve))
+    }
+
+    suspend fun cancelTask(id: String) {
+        rpc("sp_cancel_task", JSONObject().put("p_task", id))
+    }
+
+    /** Kid phone: "I did it". Returns false when the task was not open any more. */
+    suspend fun kidTaskDone(cid: String, taskId: String): Boolean {
+        val token = kidToken ?: return false
+        return rpcOpen("sp_kid_task_done", JSONObject().put("p_child", cid).put("p_token", token).put("p_task", taskId))
+            .trim() == "true"
     }
 
     /** Learn the server time so grants are consistent with the kid phone. */

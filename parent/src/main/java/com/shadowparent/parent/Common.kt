@@ -74,6 +74,7 @@ fun describeState(ctx: Context, c: Child, now: Long): Pair<String, Color> {
         Reason.TIME_LEFT ->
             ctx.getString(R.string.st_time_left, fmtDuration(ctx, e.untilMs - now), fmtClock(e.untilMs)) to ShadowGreen
         Reason.NO_TIME -> ctx.getString(R.string.st_no_time) to ShadowRed
+        Reason.TASK -> ctx.getString(R.string.st_task) to ShadowRed
         Reason.APP_LOCK, Reason.NEW_APP -> ctx.getString(R.string.st_app_lock) to ShadowRed
     }
 }
@@ -239,3 +240,36 @@ private fun showBiometric(act: FragmentActivity, title: String, cancel: String, 
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { onOk() }
     }).authenticate(info)
 }
+
+// ------------------------------------------------------------------ tasks
+
+/** Tasks the kids say are done, waiting for a parent. */
+@Composable
+fun TaskCards(vm: ParentVM) {
+    val list by vm.tasks.collectAsState()
+    val kids by vm.children.collectAsState()
+    val shown = list.filter { it.status == "done" }
+    if (shown.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        shown.forEach { t ->
+            val who = kids.firstOrNull { it.id == t.childId }?.name ?: ""
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("✅ " + stringResource(R.string.task_card_title), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.task_card_text, who, t.title))
+                    Text(rewardText(t), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { vm.decideTask(t, true) }) { Text(stringResource(R.string.task_approve)) }
+                        OutlinedButton(onClick = { vm.decideTask(t, false) }) { Text(stringResource(R.string.task_not_done)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun rewardText(t: com.shadowparent.core.Task): String =
+    listOfNotNull(
+        if (t.stars > 0) "+${t.stars} ⭐" else null,
+        if (t.gems > 0) "+${t.gems} 💎" else null
+    ).joinToString("  ")

@@ -141,6 +141,7 @@ object Guard {
         b.reason == Reason.PARENT_LOCK -> ctx.getString(R.string.block_parent_lock)
         b.reason == Reason.NEW_APP -> ctx.getString(R.string.block_new_app)
         b.reason == Reason.APP_LOCK -> ctx.getString(R.string.block_app_lock)
+        b.reason == Reason.TASK -> ctx.getString(R.string.block_task)
         b.reason == Reason.SCHEDULE ->
             ctx.getString(R.string.block_schedule, b.schedule?.label ?: "", fmtClock(b.untilMs))
         else -> ctx.getString(R.string.block_no_time)

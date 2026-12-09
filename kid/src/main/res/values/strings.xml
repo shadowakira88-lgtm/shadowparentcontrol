@@ -76,4 +76,13 @@
     <string name="update_channel">Update</string>
     <string name="update_notif_title">Shadow Kid update ready</string>
     <string name="update_notif_text">Tap to finish the update</string>
+    <string name="tasks_title">Tasks</string>
+    <string name="task_done_btn">✅ I did it!</string>
+    <string name="task_waiting">⏳ Waiting for mum or dad</string>
+    <string name="task_unlock_tag">🔒 The phone unlocks after this task</string>
+    <string name="task_reward_tag">🎁 Extra reward</string>
+    <string name="task_sent">Sent to mum or dad</string>
+    <string name="task_fail">Could not send. Check the internet.</string>
+    <string name="reason_task">Do your task first. Then mum or dad will unlock the phone.</string>
+    <string name="block_task">🔒 Do your task first in Shadow Kid.</string>
 </resources>

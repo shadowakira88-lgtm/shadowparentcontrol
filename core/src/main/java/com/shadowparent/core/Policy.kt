@@ -20,6 +20,9 @@ object Policy {
         if (c.command == Command.LOCKED) return Effective(true, Reason.PARENT_LOCK)
         if (c.command == Command.UNLOCKED) return Effective(false, Reason.PARENT_UNLOCK)
         if (c.command == Command.APPLOCK) return Effective(true, Reason.APP_LOCK)
+        if (c.tasks.any { it.mode == TaskMode.UNLOCK && (it.status == "open" || it.status == "done") }) {
+            return Effective(true, Reason.TASK)
+        }
         val sch = activeSchedule(c.schedules, now)
         if (sch != null) return Effective(true, Reason.SCHEDULE, scheduleEnd(sch, now), sch)
         if (now < c.unlockUntil) return Effective(false, Reason.TIME_LEFT, c.unlockUntil)

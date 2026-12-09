@@ -76,4 +76,13 @@
     <string name="update_channel">Kemas kini</string>
     <string name="update_notif_title">Kemas kini Shadow Kid sedia</string>
     <string name="update_notif_text">Ketik untuk siapkan kemas kini</string>
+    <string name="tasks_title">Tugasan</string>
+    <string name="task_done_btn">✅ Dah siap!</string>
+    <string name="task_waiting">⏳ Menunggu ibu atau ayah</string>
+    <string name="task_unlock_tag">🔒 Telefon dibuka selepas tugasan ini</string>
+    <string name="task_reward_tag">🎁 Ganjaran tambahan</string>
+    <string name="task_sent">Dihantar kepada ibu atau ayah</string>
+    <string name="task_fail">Gagal hantar. Semak internet.</string>
+    <string name="reason_task">Siapkan tugasan dulu. Kemudian ibu atau ayah buka telefon.</string>
+    <string name="block_task">🔒 Siapkan tugasan dulu di Shadow Kid.</string>
 </resources>
