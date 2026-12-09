@@ -112,4 +112,5 @@
         <item>Jum</item>
         <item>Sab</item>
     </string-array>
+    <string name="confirm_email_sent">Akaun dicipta. Semak e-mel untuk mengesahkan, kemudian log masuk.</string>
 </resources>

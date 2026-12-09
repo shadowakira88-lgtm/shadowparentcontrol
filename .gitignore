@@ -8,6 +8,3 @@
 /captures/
 .externalNativeBuild/
 .cxx/
-# Firebase config is injected by CI (secret GOOGLE_SERVICES_JSON) - never commit your real one
-parent/google-services.json
-kid/google-services.json

@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import com.shadowparent.core.LocaleHelper
+import com.shadowparent.core.Repo
 import com.shadowparent.core.ui.ShadowTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,11 +29,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        Repo.foreground = false
         leftAt = SystemClock.elapsedRealtime()
     }
 
     override fun onStart() {
         super.onStart()
+        Repo.foreground = true
         // Ask for the PIN again if the app was left for more than a minute.
         if (leftAt != 0L && SystemClock.elapsedRealtime() - leftAt > 60_000L) vm.unlocked = false
     }

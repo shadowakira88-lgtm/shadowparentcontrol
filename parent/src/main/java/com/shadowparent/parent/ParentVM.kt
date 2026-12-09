@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.shadowparent.core.Child
 import com.shadowparent.core.Command
+import com.shadowparent.core.ConfirmEmailException
 import com.shadowparent.core.Currency
 import com.shadowparent.core.Family
 import com.shadowparent.core.Pin
@@ -115,7 +116,15 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ account
 
     fun login(email: String, pw: String) = launchSafe { Repo.signIn(email.trim(), pw) }
-    fun register(email: String, pw: String) = launchSafe { Repo.signUp(email.trim(), pw) }
+    fun register(email: String, pw: String) = viewModelScope.launch {
+        try {
+            Repo.signUp(email.trim(), pw)
+        } catch (e: ConfirmEmailException) {
+            toast.value = getApplication<Application>().getString(R.string.confirm_email_sent)
+        } catch (e: Exception) {
+            toast.value = e.localizedMessage ?: "Error"
+        }
+    }
     fun signOut() = Repo.signOut()
 
     fun createFamily(name: String, pin: String, presets: List<Preset>) = launchSafe {

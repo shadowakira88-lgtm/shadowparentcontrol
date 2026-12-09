@@ -112,4 +112,5 @@
         <item>Fri</item>
         <item>Sat</item>
     </string-array>
+    <string name="confirm_email_sent">Account created. Check your e-mail to confirm it, then log in.</string>
 </resources>

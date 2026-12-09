@@ -25,28 +25,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Firebase config
-        id: fb
-        env:
-          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [ -n "$GSJ" ]; then
-            # secret can be the raw JSON (just paste the file content) or base64 of it
-            if [ "$(printf '%s' "$GSJ" | head -c 1)" = "{" ]; then
-              printf '%s' "$GSJ" > parent/google-services.json
-            else
-              printf '%s' "$GSJ" | base64 -d > parent/google-services.json
-            fi
-            cp parent/google-services.json kid/google-services.json
-            echo "real=true" >> "$GITHUB_OUTPUT"
-            echo "Using real Firebase config from secret GOOGLE_SERVICES_JSON"
-          else
-            cp .github/dummy-google-services.json parent/google-services.json
-            cp .github/dummy-google-services.json kid/google-services.json
-            echo "real=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Secret GOOGLE_SERVICES_JSON is not set. Built with a dummy Firebase config (compile check only, NOT published). See docs/SETUP.md"
-          fi
-
       - name: Optional signing key from secrets
         env:
           KS: ${{ secrets.KEYSTORE_BASE64 }}
@@ -88,8 +66,8 @@ jobs:
           name: shadowparentcontrol-apks
           path: out/*.apk
 
-      - name: Publish release (only with real Firebase config, on main)
-        if: steps.fb.outputs.real == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - name: Publish release (on main)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}

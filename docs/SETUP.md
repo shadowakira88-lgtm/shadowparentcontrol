@@ -2,31 +2,31 @@
 
 Semua dibuat dari telefon pun boleh. / Everything can be done from a phone browser.
 
-## 1. Firebase (percuma / free Spark plan)
+## 1. Supabase (percuma / free plan)
 
-1. Buka <https://console.firebase.google.com> → **Add project** → nama `shadowparentcontrol` (Analytics boleh off).
-2. **Project settings → Your apps → Add app → Android**
-   - Pertama: package name `com.shadowparent.parent` → Register app.
-   - Kemudian tambah satu lagi Android app: `com.shadowparent.kid`.
-3. Dalam **Project settings**, muat turun `google-services.json` (fail ini mengandungi kedua-dua app).
-4. **Build → Authentication → Get started → Sign-in method**: hidupkan **Email/Password** dan **Anonymous**.
-5. **Build → Firestore Database → Create database** → pilih lokasi (contoh `asia-southeast1` Singapore) → mod **production**.
-6. **Firestore → Rules**: salin seluruh isi fail [`firestore.rules`](../firestore.rules) → **Publish**.
+Backend kita ialah **Supabase** (Postgres + Auth). Projek sudah disediakan dan URL + kunci *publishable* sudah ada dalam `gradle.properties` (kunci ini memang untuk umum; data dilindungi oleh Row Level Security). Jadi **tiada secret GitHub diperlukan**.
 
-Tiada Cloud Functions / pelan berbayar diperlukan.
+Jadual yang dicipta (semua berawalan `sp_`, supaya boleh berkongsi projek dengan app lain): `sp_families`, `sp_members`, `sp_children`, `sp_ledger`. SQL penuh ada dalam [`supabase/migrations/`](../supabase/migrations).
 
-## 2. GitHub secret
+Hanya satu tetapan pilihan di dashboard Supabase → **Authentication**:
 
-Repo → **Settings → Secrets and variables → Actions → New repository secret**
+- **Sign In / Providers → Email → Confirm email**: matikan jika tidak mahu sahkan e-mel semasa daftar. Jika dibiarkan hidup, selepas daftar app akan minta anda tekan pautan dalam e-mel dahulu, kemudian log masuk.
+- Bila ibu dan ayah dah daftar, boleh matikan **Allow new users to sign up** supaya orang lain tak boleh mencipta akaun.
 
-| Name | Value |
-|------|-------|
-| `GOOGLE_SERVICES_JSON` | tampal **seluruh isi** `google-services.json` (atau versi base64) |
+Telefon anak **tidak perlukan akaun**: ia dipasangkan dengan kod 6 digit dan menyimpan token rahsia sendiri.
 
-Kemudian **Actions → Build Shadow Parent Control → Run workflow**.
-Bila siap, APK ada di **Releases** (`parent.apk` dan `kid.apk`) dan juga di Artifacts.
+### Guna projek Supabase lain (pilihan)
 
-Tanpa secret ini, build tetap berjalan dengan konfigurasi palsu (hanya untuk semak kod boleh compile) dan **tidak** menerbitkan release.
+1. Cipta projek, buka **SQL editor**, jalankan dua fail dalam `supabase/migrations/` ikut turutan.
+2. Tukar `supabaseUrl` dan `supabaseKey` dalam `gradle.properties` (atau letak env `SUPABASE_URL` / `SUPABASE_KEY` di CI).
+
+## 2. Bina APK
+
+Setiap push ke `main` membina dan menerbitkan release secara automatik. Atau **Actions → Build Shadow Parent Control → Run workflow**.
+Bila siap, APK ada di **Releases** (`parent.apk` dan `kid.apk`):
+
+- https://github.com/shadowakira88-lgtm/shadowparentcontrol/releases/latest/download/parent.apk
+- https://github.com/shadowakira88-lgtm/shadowparentcontrol/releases/latest/download/kid.apk
 
 ## 3. Pasang
 

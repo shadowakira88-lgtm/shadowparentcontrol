@@ -6,7 +6,7 @@ Kawalan masa skrin untuk anak-anak kita. Dua app Android dalam satu repo:
 |-----|-------|-------|
 | **Shadow Parent** (`parent/`) | `com.shadowparent.parent` | telefon ibu bapa |
 | **Shadow Kid** (`kid/`) | `com.shadowparent.kid` | telefon anak |
-| `core/` | | kod dikongsi: model, Firestore, PIN, bahasa, kemas kini |
+| `core/` | | kod dikongsi: model, Supabase, PIN, bahasa, kemas kini |
 
 ## Ciri
 
@@ -23,7 +23,7 @@ Kawalan masa skrin untuk anak-anak kita. Dua app Android dalam satu repo:
 
 ## Cara guna
 
-Ikut [docs/SETUP.md](docs/SETUP.md) (Firebase + satu GitHub secret). Selepas itu setiap push ke `main` membina dan menerbitkan APK.
+Ikut [docs/SETUP.md](docs/SETUP.md) (Supabase sudah siap, tiada secret diperlukan). Setiap push ke `main` membina dan menerbitkan APK di Releases.
 
 ## Bagaimana kunci berfungsi
 
@@ -33,4 +33,9 @@ Had yang jujur: ini bukan mod Device Owner. Anak yang mahir boleh cuba cara lain
 
 ## Struktur data
 
-Lihat komen di `core/.../Repo.kt` dan peraturan di `firestore.rules`.
+Supabase (Postgres). Lihat `supabase/migrations/` untuk jadual, peraturan akses (RLS) dan fungsi, serta komen di `core/.../Repo.kt`.
+
+- Ibu bapa log masuk dengan e-mel + kata laluan; RLS memastikan setiap keluarga hanya nampak data sendiri.
+- Telefon anak tiada akaun. Selepas pairing ia memegang token rahsia (disimpan sebagai hash di pelayan) dan hanya boleh memanggil fungsi `sp_kid_*`.
+- Anak menebus / mendapat bintang walaupun luar talian: tindakan disimpan dahulu di telefon, kemudian dihantar. Pelayan menyemak baki dan had harian, dan setiap tindakan ada ID supaya tidak dikira dua kali.
+- Perubahan dari telefon ibu bapa sampai ke telefon anak dalam lebih kurang 10 saat (semakan berkala, bukan push).

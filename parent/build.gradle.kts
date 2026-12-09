@@ -2,11 +2,15 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.gms.google-services")
 }
 
 val vCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
 val vName = (project.findProperty("appVersionName") as String?) ?: "1.0.0"
+
+// Supabase project (URL + publishable key are meant to be public; row level security protects the data).
+// Defaults live in gradle.properties, CI/env can override.
+val sbUrl = System.getenv("SUPABASE_URL") ?: (project.findProperty("supabaseUrl") as String?) ?: ""
+val sbKey = System.getenv("SUPABASE_KEY") ?: (project.findProperty("supabaseKey") as String?) ?: ""
 
 android {
     namespace = "com.shadowparent.parent"
@@ -18,6 +22,8 @@ android {
         targetSdk = 34
         versionCode = vCode
         versionName = vName
+        buildConfigField("String", "SUPABASE_URL", "\"$sbUrl\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"$sbKey\"")
         buildConfigField("String", "GITHUB_REPO", "\"shadowakira88-lgtm/shadowparentcontrol\"")
         buildConfigField("String", "UPDATE_ASSET", "\"parent.apk\"")
     }

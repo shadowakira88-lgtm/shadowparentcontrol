@@ -4,23 +4,29 @@ import android.app.Application
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.shadowparent.core.AppInfo
 import com.shadowparent.core.Child
 import com.shadowparent.core.PairResult
 import com.shadowparent.core.Repo
 import com.shadowparent.core.TrustedClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Tiny wrapper around SharedPreferences for the pairing + the "parent session" (temporary full unlock via PIN). */
 class KidPrefs(ctx: Context) {
@@ -73,7 +79,7 @@ class KidApp : Application() {
         lateinit var instance: KidApp
             private set
 
-        /** Live copy of this child's Firestore document (also used by the blocking service). */
+        /** Live copy of this child's state from the server plus not-yet-synced local actions (also used by the blocking service). */
         val child = MutableStateFlow<Child?>(null)
         val paired = MutableStateFlow(false)
 
@@ -84,11 +90,24 @@ class KidApp : Application() {
     lateinit var prefs: KidPrefs
         private set
 
+    /** Wakes the sync loop early (screen on, local redeem/earn). */
+    private val kick = Channel<Unit>(Channel.CONFLATED)
+    private var serverChild: Child? = null
+
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Repo.init(this, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY)
         prefs = KidPrefs(this)
         paired.value = prefs.paired
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) { kick.trySend(Unit) }
+            },
+            IntentFilter(Intent.ACTION_SCREEN_ON),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         startSync()
     }
 
@@ -104,6 +123,8 @@ class KidApp : Application() {
     fun unpairLocal() {
         syncJob?.cancel()
         prefs.clearPairing()
+        Repo.clearKid()
+        serverChild = null
         child.value = null
         paired.value = false
     }
@@ -113,22 +134,31 @@ class KidApp : Application() {
         val cid = prefs.childId ?: return
         syncJob?.cancel()
         syncJob = scope.launch {
-            try { Repo.signInAnonymously() } catch (e: Exception) { /* offline: cached session is used */ }
-
+            // local redeem / earn: show the result at once and push it to the server soon
             launch {
-                Repo.observeChildAsKid(fid, cid).collect { c ->
-                    if (c == null) {
-                        if (Repo.uid != null) unpairLocal()
-                    } else {
-                        child.value = c
-                    }
+                Repo.pendingVersion.collect {
+                    serverChild?.let { child.value = Repo.withPending(it) }
+                    kick.trySend(Unit)
                 }
             }
+            // heartbeat + state + queued actions in one round trip (about every 10 s while the screen is on)
             launch {
                 while (isActive) {
                     val ok = Permissions.protectionOk(instance)
-                    try { Repo.heartbeat(fid, cid, ok, BuildConfig.VERSION_NAME) } catch (e: Exception) { /* retry later */ }
-                    delay(120_000L)
+                    try {
+                        val c = Repo.kidSync(fid, cid, ok, BuildConfig.VERSION_NAME)
+                        if (c == null) {
+                            unpairLocal()
+                            return@launch
+                        }
+                        serverChild = c
+                        child.value = Repo.withPending(c)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) { /* offline: keep the last state, try again */ }
+                    val pm = getSystemService(PowerManager::class.java)
+                    val wait = if (pm != null && pm.isInteractive) 10_000L else 90_000L
+                    withTimeoutOrNull(wait) { kick.receive() }
                 }
             }
             launch {

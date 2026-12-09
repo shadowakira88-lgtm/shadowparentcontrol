@@ -36,9 +36,5 @@ dependencies {
     api("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     api("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
-
-    api(platform("com.google.firebase:firebase-bom:33.4.0"))
-    api("com.google.firebase:firebase-auth")
-    api("com.google.firebase:firebase-firestore")
+    api("com.squareup.okhttp3:okhttp:4.12.0")
 }

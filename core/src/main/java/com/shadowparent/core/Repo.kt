@@ -1,303 +1,413 @@
 package com.shadowparent.core
 
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentReference
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.Source
-import kotlinx.coroutines.channels.awaitClose
+import android.content.Context
+import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
-import java.security.SecureRandom
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.OffsetDateTime
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 data class PairResult(val familyId: String, val childId: String)
 
+/** Thrown by [Repo.signUp] when Supabase wants the e-mail address confirmed before the first login. */
+class ConfirmEmailException : Exception("confirm_email")
+
+class ApiException(val status: Int, val code: String, message: String) : Exception(message)
+
 /**
- * All Firestore / Auth access for both apps.
+ * All Supabase access for both apps, over plain REST (no extra SDK).
  *
- * Layout:
- *   families/{fid}                         parent-only: name, parentUids, rates, PIN hash, presets
- *   families/{fid}/children/{cid}          one doc per child (balances, command, schedules, allowed apps)
- *   families/{fid}/children/{cid}/ledger/{id} every star/gem movement (EARN, REDEEM, REWARD, FINE)
- *   pairCodes/{code}                       short lived code used to pair a kid phone
+ *  - Parents sign in with e-mail + password (Supabase Auth). Row level security lets them see only their own family.
+ *  - Kid phones have no login. After pairing they hold a secret device token and talk only to the sp_kid_* functions.
+ *  - Redeem / earn on the kid phone are queued locally first (so they work offline) and applied on the next sync.
+ *
+ * Tables: sp_families, sp_members, sp_children, sp_ledger (see supabase/migrations).
  */
 object Repo {
-    private val db: FirebaseFirestore get() = FirebaseFirestore.getInstance()
-    private val auth: FirebaseAuth get() = FirebaseAuth.getInstance()
+    private lateinit var app: Context
+    private var baseUrl = ""
+    private var apiKey = ""
 
-    val uid: String? get() = auth.currentUser?.uid
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
+        .build()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    // ---------------------------------------------------------------- auth
+    private val refreshLock = Mutex()
+    private val uidState = MutableStateFlow<String?>(null)
+    val uid: String? get() = uidState.value
+
+    /** Parent app: polling pauses while the app is in the background. */
+    @Volatile var foreground: Boolean = true
+
+    private val authPrefs get() = app.getSharedPreferences("sp_auth", Context.MODE_PRIVATE)
+    private val kidPrefs get() = app.getSharedPreferences("sp_kid", Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun init(ctx: Context, url: String, key: String) {
+        app = ctx.applicationContext
+        baseUrl = url.trimEnd('/')
+        apiKey = key
+        val hasSession = authPrefs.getString("refresh", null) != null
+        uidState.value = if (hasSession) authPrefs.getString("uid", null) else null
+    }
+
+    // ---------------------------------------------------------------- http
+
+    private class Raw(val code: Int, val body: String)
+
+    private suspend fun send(method: String, path: String, body: String?, bearer: String?, prefer: String? = null): Raw =
+        withContext(Dispatchers.IO) {
+            val b = Request.Builder().url(baseUrl + path).header("apikey", apiKey).header("Accept", "application/json")
+            val tok = bearer ?: if (apiKey.startsWith("eyJ")) apiKey else null
+            if (tok != null) b.header("Authorization", "Bearer $tok")
+            if (prefer != null) b.header("Prefer", prefer)
+            val rb = when {
+                body != null -> body.toRequestBody(jsonType)
+                method == "GET" || method == "DELETE" || method == "HEAD" -> null
+                else -> "".toRequestBody(jsonType)
+            }
+            b.method(method, rb)
+            http.newCall(b.build()).execute().use { r -> Raw(r.code, r.body?.string() ?: "") }
+        }
+
+    private fun fail(r: Raw): Nothing {
+        var msg = r.body
+        var code = ""
+        try {
+            val o = JSONObject(r.body)
+            msg = firstNonBlank(o.optString("message"), o.optString("msg"), o.optString("error_description"), msg)
+            code = firstNonBlank(o.optString("code"), o.optString("error_code"), o.optString("error"))
+        } catch (e: Exception) { /* not json */ }
+        throw ApiException(r.code, code, msg.ifBlank { "HTTP ${r.code}" })
+    }
+
+    private fun firstNonBlank(vararg s: String): String = s.firstOrNull { it.isNotBlank() } ?: ""
+
+    /** No login: only the publishable key. Used for pairing and for the kid phone's own functions. */
+    private suspend fun open(method: String, path: String, body: String? = null): String {
+        val r = send(method, path, body, null)
+        if (r.code !in 200..299) fail(r)
+        return r.body
+    }
+
+    private suspend fun rpcOpen(fn: String, args: JSONObject): String = open("POST", "/rest/v1/rpc/$fn", args.toString())
+
+    // ---------------------------------------------------------------- auth (parent)
+
+    private fun nowSec() = System.currentTimeMillis() / 1000
+
+    private fun saveSession(o: JSONObject) {
+        val id = o.optJSONObject("user")?.optString("id")?.takeIf { it.isNotBlank() }
+        val exp = if (o.has("expires_at")) o.optLong("expires_at") else nowSec() + o.optLong("expires_in", 3600L)
+        authPrefs.edit()
+            .putString("access", o.getString("access_token"))
+            .putString("refresh", o.getString("refresh_token"))
+            .putLong("exp", exp)
+            .putString("uid", id ?: authPrefs.getString("uid", null))
+            .apply()
+        uidState.value = id ?: authPrefs.getString("uid", null)
+    }
+
+    private fun clearSession() {
+        authPrefs.edit().clear().apply()
+        uidState.value = null
+    }
+
+    private suspend fun refreshSession(): String? {
+        refreshLock.withLock {
+            val tok = authPrefs.getString("access", null)
+            if (tok != null && authPrefs.getLong("exp", 0L) - nowSec() > 60) return tok
+            val rt = authPrefs.getString("refresh", null)
+            if (rt == null) {
+                clearSession()
+                return null
+            }
+            val r = send(
+                "POST", "/auth/v1/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", rt).toString(), null
+            )
+            if (r.code in 200..299) {
+                saveSession(JSONObject(r.body))
+                return authPrefs.getString("access", null)
+            }
+            if (r.code == 400 || r.code == 401 || r.code == 403) {
+                clearSession()
+                return null
+            }
+            fail(r)
+        }
+    }
+
+    private suspend fun accessToken(): String {
+        val tok = authPrefs.getString("access", null)
+        if (tok != null && authPrefs.getLong("exp", 0L) - nowSec() > 60) return tok
+        return refreshSession() ?: throw ApiException(401, "no_session", "Please sign in again")
+    }
+
+    /** Request as the signed in parent. */
+    private suspend fun authed(method: String, path: String, body: String? = null, prefer: String? = null): String {
+        var r = send(method, path, body, accessToken(), prefer)
+        if (r.code == 401) {
+            authPrefs.edit().putLong("exp", 0L).apply()
+            val t = refreshSession() ?: throw ApiException(401, "no_session", "Please sign in again")
+            r = send(method, path, body, t, prefer)
+        }
+        if (r.code !in 200..299) fail(r)
+        return r.body
+    }
+
+    private suspend fun rpc(fn: String, args: JSONObject): String = authed("POST", "/rest/v1/rpc/$fn", args.toString())
 
     suspend fun signIn(email: String, password: String) {
-        auth.signInWithEmailAndPassword(email, password).await()
+        val body = JSONObject().put("email", email).put("password", password).toString()
+        val r = send("POST", "/auth/v1/token?grant_type=password", body, null)
+        if (r.code !in 200..299) fail(r)
+        saveSession(JSONObject(r.body))
     }
 
     suspend fun signUp(email: String, password: String) {
-        auth.createUserWithEmailAndPassword(email, password).await()
+        val body = JSONObject().put("email", email).put("password", password).toString()
+        val r = send("POST", "/auth/v1/signup", body, null)
+        if (r.code !in 200..299) fail(r)
+        val o = JSONObject(r.body)
+        if (o.has("access_token") && o.has("refresh_token")) saveSession(o) else throw ConfirmEmailException()
     }
 
-    suspend fun signInAnonymously() {
-        if (auth.currentUser == null) auth.signInAnonymously().await()
+    fun signOut() {
+        val tok = authPrefs.getString("access", null)
+        clearSession()
+        if (tok != null) {
+            Thread {
+                try {
+                    val b = Request.Builder().url("$baseUrl/auth/v1/logout").header("apikey", apiKey)
+                        .header("Authorization", "Bearer $tok").post("".toRequestBody(jsonType)).build()
+                    http.newCall(b).execute().close()
+                } catch (e: Exception) { /* best effort */ }
+            }.start()
+        }
     }
 
-    fun signOut() = auth.signOut()
+    fun authFlow(): Flow<String?> = uidState
 
-    fun authFlow(): Flow<String?> = callbackFlow {
-        val l = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid) }
-        auth.addAuthStateListener(l)
-        awaitClose { auth.removeAuthStateListener(l) }
-    }
+    // ---------------------------------------------------------------- polling
 
-    // ---------------------------------------------------------------- refs
-
-    private fun familyRef(fid: String): DocumentReference = db.collection("families").document(fid)
-    private fun childRef(fid: String, cid: String): DocumentReference =
-        familyRef(fid).collection("children").document(cid)
-
-    // ---------------------------------------------------------------- mapping
-
-    private fun Map<*, *>.str(k: String): String = (this[k] as? String) ?: ""
-    private fun Map<*, *>.lng(k: String): Long = (this[k] as? Number)?.toLong() ?: 0L
-
-    private fun parseSchedule(m: Map<*, *>): Schedule = Schedule(
-        id = m.str("id"),
-        label = m.str("label"),
-        days = (m["days"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
-        startMin = m.lng("startMin").toInt(),
-        endMin = m.lng("endMin").toInt(),
-        enabled = (m["enabled"] as? Boolean) ?: true
-    )
-
-    private fun scheduleMap(s: Schedule): Map<String, Any> = mapOf(
-        "id" to s.id,
-        "label" to s.label,
-        "days" to s.days,
-        "startMin" to s.startMin,
-        "endMin" to s.endMin,
-        "enabled" to s.enabled
-    )
-
-    private fun presetMap(p: Preset): Map<String, Any> =
-        mapOf("label" to p.label, "currency" to p.currency.name, "amount" to p.amount)
-
-    private fun parseCurrency(s: String): Currency =
-        try { Currency.valueOf(s) } catch (e: Exception) { Currency.STAR }
-
-    private fun DocumentSnapshot.toFamily(): Family {
-        val presets = (get("presets") as? List<*>)?.mapNotNull { raw ->
-            (raw as? Map<*, *>)?.let { m ->
-                Preset(m.str("label"), parseCurrency(m.str("currency")), m.lng("amount").toInt())
+    private fun <T> poll(intervalMs: Long, block: suspend () -> T): Flow<T> = flow {
+        var failures = 0
+        while (true) {
+            if (!foreground) {
+                delay(2_000L)
+                continue
             }
-        } ?: emptyList()
-        return Family(
-            id = id,
-            name = getString("name") ?: "",
-            parentUids = (get("parentUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
-            starMin = (getLong("starMin") ?: 60L).toInt(),
-            gemMin = (getLong("gemMin") ?: 1440L).toInt(),
-            dailyCap = (getLong("dailyCap") ?: 3L).toInt(),
-            pinSalt = getString("pinSalt") ?: "",
-            pinHash = getString("pinHash") ?: "",
-            presets = presets
-        )
-    }
+            val r: Result<T> = try {
+                Result.success(block())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            if (r.isSuccess) {
+                failures = 0
+                emit(r.getOrThrow())
+            } else {
+                failures++
+            }
+            delay(if (failures > 3) 15_000L else intervalMs)
+        }
+    }.distinctUntilChanged()
 
-    private fun DocumentSnapshot.toChild(fid: String): Child {
-        val cmd = try { Command.valueOf(getString("command") ?: "AUTO") } catch (e: Exception) { Command.AUTO }
-        val seen = getTimestamp("lastSeen", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    // ---------------------------------------------------------------- json helpers
+
+    private fun JSONObject.s(k: String): String? = if (isNull(k)) null else optString(k)
+    private fun JSONObject.l(k: String, d: Long = 0L): Long = if (isNull(k)) d else optLong(k, d)
+    private fun JSONObject.b(k: String, d: Boolean = false): Boolean = if (isNull(k)) d else optBoolean(k, d)
+
+    private fun JSONArray?.objects(): List<JSONObject> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+    private fun JSONArray?.strings(): List<String> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { i -> if (isNull(i)) null else optString(i) }
+
+    private fun isoMs(s: String?): Long = try {
+        if (s.isNullOrEmpty()) 0L else OffsetDateTime.parse(s).toInstant().toEpochMilli()
+    } catch (e: Exception) { 0L }
+
+    private fun parseCurrency(s: String?): Currency =
+        try { Currency.valueOf(s ?: "STAR") } catch (e: Exception) { Currency.STAR }
+
+    private fun scheduleFrom(o: JSONObject) = Schedule(
+        id = o.s("id") ?: "",
+        label = o.s("label") ?: "",
+        days = (o.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.optInt(it) } }) ?: emptyList(),
+        startMin = o.optInt("startMin"),
+        endMin = o.optInt("endMin"),
+        enabled = o.b("enabled", true)
+    )
+
+    private fun scheduleJson(s: Schedule) = JSONObject()
+        .put("id", s.id).put("label", s.label).put("days", JSONArray(s.days))
+        .put("startMin", s.startMin).put("endMin", s.endMin).put("enabled", s.enabled)
+
+    private fun presetJson(p: Preset) = JSONObject()
+        .put("label", p.label).put("currency", p.currency.name).put("amount", p.amount)
+
+    private fun familyFrom(o: JSONObject) = Family(
+        id = o.s("id") ?: "",
+        name = o.s("name") ?: "",
+        parentUids = emptyList(),
+        starMin = o.l("star_min", 60L).toInt(),
+        gemMin = o.l("gem_min", 1440L).toInt(),
+        dailyCap = o.l("daily_cap", 3L).toInt(),
+        pinSalt = o.s("pin_salt") ?: "",
+        pinHash = o.s("pin_hash") ?: "",
+        presets = o.optJSONArray("presets").objects().map {
+            Preset(it.s("label") ?: "", parseCurrency(it.s("currency")), it.l("amount").toInt())
+        }
+    )
+
+    /** Works for a row of sp_children (with the family embedded as sp_families) and for the kid state from sp_kid_state. */
+    private fun childFrom(o: JSONObject): Child {
+        val f = o.optJSONObject("sp_families") ?: o
+        val cmd = try { Command.valueOf(o.s("command") ?: "AUTO") } catch (e: Exception) { Command.AUTO }
+        val seen = if (!o.isNull("last_seen_ms")) o.l("last_seen_ms") else isoMs(o.s("last_seen"))
         return Child(
-            id = id,
-            familyId = fid,
-            name = getString("name") ?: "",
-            emoji = getString("emoji") ?: "🙂",
-            deviceUid = getString("deviceUid"),
-            deviceName = getString("deviceName") ?: "",
-            lastSeen = seen?.toDate()?.time ?: 0L,
-            stars = getLong("stars") ?: 0L,
-            gems = getLong("gems") ?: 0L,
+            id = o.s("id") ?: "",
+            familyId = o.s("family_id") ?: "",
+            name = o.s("name") ?: "",
+            emoji = o.s("emoji") ?: "🙂",
+            deviceUid = if (o.b("paired")) "paired" else null,
+            deviceName = o.s("device_name") ?: "",
+            lastSeen = seen,
+            stars = o.l("stars"),
+            gems = o.l("gems"),
             command = cmd,
-            unlockUntil = getLong("unlockUntil") ?: 0L,
-            schedules = (get("schedules") as? List<*>)
-                ?.mapNotNull { (it as? Map<*, *>)?.let { m -> parseSchedule(m) } } ?: emptyList(),
-            allowedApps = (get("allowedApps") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
-            installedApps = (get("installedApps") as? List<*>)
-                ?.mapNotNull { (it as? Map<*, *>)?.let { m -> AppInfo(m.str("p"), m.str("l")) } } ?: emptyList(),
-            starMin = (getLong("starMin") ?: 60L).toInt(),
-            gemMin = (getLong("gemMin") ?: 1440L).toInt(),
-            dailyCap = (getLong("dailyCap") ?: 3L).toInt(),
-            earnDay = getString("earnDay") ?: "",
-            earnToday = getLong("earnToday") ?: 0L,
-            pinSalt = getString("pinSalt") ?: "",
-            pinHash = getString("pinHash") ?: "",
-            protection = getBoolean("protection") ?: false,
-            appVersion = getString("appVersion") ?: "",
-            pairCode = getString("pairCode"),
-            pairExpires = getLong("pairExpires") ?: 0L
+            unlockUntil = o.l("unlock_until"),
+            schedules = o.optJSONArray("schedules").objects().map { scheduleFrom(it) },
+            allowedApps = o.optJSONArray("allowed_apps").strings(),
+            installedApps = o.optJSONArray("installed_apps").objects().map { AppInfo(it.s("p") ?: "", it.s("l") ?: "") },
+            starMin = f.l("star_min", 60L).toInt(),
+            gemMin = f.l("gem_min", 1440L).toInt(),
+            dailyCap = f.l("daily_cap", 3L).toInt(),
+            earnDay = o.s("earn_day") ?: "",
+            earnToday = o.l("earn_today"),
+            pinSalt = f.s("pin_salt") ?: "",
+            pinHash = f.s("pin_hash") ?: "",
+            protection = o.b("protection"),
+            appVersion = o.s("app_version") ?: "",
+            pairCode = o.s("pair_code"),
+            pairExpires = o.l("pair_expires")
         )
     }
 
-    private fun ledgerMap(kind: String, cur: Currency, amount: Long, note: String, source: String): Map<String, Any> =
-        mapOf(
-            "kind" to kind,
-            "currency" to cur.name,
-            "amount" to amount,
-            "note" to note,
-            "source" to source,
-            "at" to FieldValue.serverTimestamp()
-        )
+    private const val CHILD_COLS =
+        "id,family_id,name,emoji,paired,device_name,last_seen,stars,gems,command,unlock_until,schedules,allowed_apps," +
+            "installed_apps,earn_day,earn_today,protection,app_version,pair_code,pair_expires," +
+            "sp_families(star_min,gem_min,daily_cap,pin_salt,pin_hash)"
+
+    private fun ledgerFrom(o: JSONObject, atMs: Long) = LedgerEntry(
+        id = o.s("id") ?: "",
+        kind = o.s("kind") ?: "",
+        currency = parseCurrency(o.s("currency")),
+        amount = o.l("amount"),
+        note = o.s("note") ?: "",
+        source = o.s("source") ?: "",
+        at = atMs
+    )
+
+    private fun jsonOrNull(body: String): JSONObject? {
+        val t = body.trim()
+        return if (t.isEmpty() || t == "null") null else JSONObject(t)
+    }
+
+    private fun q(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
 
     // ---------------------------------------------------------------- family (parent)
 
     suspend fun findFamilyId(uid: String): String? {
-        val q = db.collection("families").whereArrayContains("parentUids", uid).limit(1).get().await()
-        return q.documents.firstOrNull()?.id
+        val a = JSONArray(authed("GET", "/rest/v1/sp_members?select=family_id&user_id=eq.${q(uid)}&limit=1"))
+        return a.optJSONObject(0)?.s("family_id")
     }
 
     suspend fun createFamily(uid: String, name: String, pinSalt: String, pinHash: String, presets: List<Preset>): String {
-        val ref = db.collection("families").document()
-        ref.set(
-            mapOf(
-                "name" to name,
-                "parentUids" to listOf(uid),
-                "starMin" to 60,
-                "gemMin" to 1440,
-                "dailyCap" to 3,
-                "pinSalt" to pinSalt,
-                "pinHash" to pinHash,
-                "presets" to presets.map { presetMap(it) },
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-        return ref.id
+        val args = JSONObject()
+            .put("p_name", name).put("p_pin_salt", pinSalt).put("p_pin_hash", pinHash)
+            .put("p_presets", JSONArray(presets.map { presetJson(it) }))
+        return rpc("sp_create_family", args).trim().trim('"')
     }
 
-    fun observeFamily(fid: String): Flow<Family?> = callbackFlow {
-        val reg = familyRef(fid).addSnapshotListener { snap, err ->
-            if (err == null && snap != null) trySend(if (snap.exists()) snap.toFamily() else null)
-        }
-        awaitClose { reg.remove() }
+    fun observeFamily(fid: String): Flow<Family?> = poll(4_000L) {
+        val a = JSONArray(authed("GET", "/rest/v1/sp_families?select=*&id=eq.${q(fid)}"))
+        a.optJSONObject(0)?.let { familyFrom(it) }
     }
 
     suspend fun saveFamily(f: Family, children: List<Child>) {
-        val batch = db.batch()
-        batch.update(
-            familyRef(f.id),
-            mapOf(
-                "name" to f.name,
-                "starMin" to f.starMin,
-                "gemMin" to f.gemMin,
-                "dailyCap" to f.dailyCap,
-                "pinSalt" to f.pinSalt,
-                "pinHash" to f.pinHash,
-                "presets" to f.presets.map { presetMap(it) }
-            )
-        )
-        // The kid phone cannot read the family doc, so the values it needs are mirrored on each child.
-        for (c in children) {
-            batch.update(
-                childRef(f.id, c.id),
-                mapOf(
-                    "starMin" to f.starMin,
-                    "gemMin" to f.gemMin,
-                    "dailyCap" to f.dailyCap,
-                    "pinSalt" to f.pinSalt,
-                    "pinHash" to f.pinHash
-                )
-            )
-        }
-        batch.commit().await()
+        val body = JSONObject()
+            .put("name", f.name).put("star_min", f.starMin).put("gem_min", f.gemMin).put("daily_cap", f.dailyCap)
+            .put("pin_salt", f.pinSalt).put("pin_hash", f.pinHash)
+            .put("presets", JSONArray(f.presets.map { presetJson(it) }))
+        authed("PATCH", "/rest/v1/sp_families?id=eq.${q(f.id)}", body.toString())
     }
 
-    /** Parent phone learns the server time so grants are consistent with the kid phone. */
+    /** Learn the server time so grants are consistent with the kid phone. */
     suspend fun syncClock(fid: String) {
-        val ref = familyRef(fid)
-        ref.update("ping", FieldValue.serverTimestamp()).await()
-        val snap = ref.get(Source.SERVER).await()
-        snap.getTimestamp("ping")?.let { TrustedClock.sync(it.toDate().time) }
+        val t0 = SystemClock.elapsedRealtime()
+        val ms = authed("POST", "/rest/v1/rpc/sp_server_ms", "{}").trim().toLong()
+        TrustedClock.sync(ms + (SystemClock.elapsedRealtime() - t0) / 2)
     }
 
     // ---------------------------------------------------------------- children (parent)
 
-    fun observeChildren(fid: String): Flow<List<Child>> = callbackFlow {
-        val reg = familyRef(fid).collection("children").addSnapshotListener { snap, err ->
-            if (err == null && snap != null) {
-                trySend(snap.documents.map { it.toChild(fid) }.sortedBy { it.name.lowercase() })
-            }
-        }
-        awaitClose { reg.remove() }
+    fun observeChildren(fid: String): Flow<List<Child>> = poll(3_000L) {
+        val a = JSONArray(authed("GET", "/rest/v1/sp_children?select=$CHILD_COLS&family_id=eq.${q(fid)}"))
+        a.objects().map { childFrom(it) }.sortedBy { it.name.lowercase() }
     }
 
     suspend fun createChild(f: Family, name: String, emoji: String): String {
-        val ref = familyRef(f.id).collection("children").document()
-        ref.set(
-            mapOf(
-                "name" to name,
-                "emoji" to emoji,
-                "deviceUid" to null,
-                "deviceName" to "",
-                "stars" to 0L,
-                "gems" to 0L,
-                "command" to "AUTO",
-                "unlockUntil" to 0L,
-                "schedules" to emptyList<Any>(),
-                "allowedApps" to emptyList<String>(),
-                "installedApps" to emptyList<Any>(),
-                "starMin" to f.starMin,
-                "gemMin" to f.gemMin,
-                "dailyCap" to f.dailyCap,
-                "earnDay" to "",
-                "earnToday" to 0L,
-                "pinSalt" to f.pinSalt,
-                "pinHash" to f.pinHash,
-                "protection" to false,
-                "appVersion" to "",
-                "pairCode" to null,
-                "pairExpires" to 0L,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-        return ref.id
+        val body = JSONObject().put("family_id", f.id).put("name", name).put("emoji", emoji)
+        val a = JSONArray(authed("POST", "/rest/v1/sp_children", body.toString(), prefer = "return=representation"))
+        return a.getJSONObject(0).getString("id")
     }
 
     /** Creates a 6 digit code valid for 10 minutes. Re-pairing resets the old device link. */
-    suspend fun createPairCode(fid: String, cid: String): String {
-        val codes = db.collection("pairCodes")
-        val rnd = SecureRandom()
-        var code = ""
-        var tries = 0
-        while (code.isEmpty() && tries < 10) {
-            tries++
-            val c = (100000 + rnd.nextInt(900000)).toString()
-            if (!codes.document(c).get().await().exists()) code = c
-        }
-        if (code.isEmpty()) throw IllegalStateException("no_code")
-        val exp = System.currentTimeMillis() + 10 * 60_000L
-        codes.document(code).set(mapOf("familyId" to fid, "childId" to cid, "expiresAt" to exp)).await()
-        childRef(fid, cid).update(
-            mapOf("pairCode" to code, "pairExpires" to exp, "deviceUid" to null, "deviceName" to "")
-        ).await()
-        return code
-    }
+    suspend fun createPairCode(fid: String, cid: String): String =
+        rpc("sp_create_pair_code", JSONObject().put("p_child", cid)).trim().trim('"')
 
     suspend fun cleanPairCode(code: String) {
-        try { db.collection("pairCodes").document(code).delete().await() } catch (e: Exception) { /* already gone */ }
+        val body = JSONObject().put("pair_code", JSONObject.NULL).put("pair_expires", 0)
+        authed("PATCH", "/rest/v1/sp_children?pair_code=eq.${q(code)}", body.toString())
+    }
+
+    private suspend fun patchChild(cid: String, body: JSONObject) {
+        authed("PATCH", "/rest/v1/sp_children?id=eq.${q(cid)}", body.toString())
     }
 
     suspend fun setCommand(fid: String, cid: String, cmd: Command) {
-        childRef(fid, cid).update("command", cmd.name).await()
+        patchChild(cid, JSONObject().put("command", cmd.name))
     }
 
     suspend fun setUnlockUntil(fid: String, cid: String, untilMs: Long) {
-        childRef(fid, cid).update(mapOf("unlockUntil" to untilMs, "command" to "AUTO")).await()
+        patchChild(cid, JSONObject().put("unlock_until", untilMs).put("command", "AUTO"))
     }
 
     suspend fun grantMinutes(c: Child, minutes: Int) {
@@ -306,138 +416,190 @@ object Repo {
     }
 
     suspend fun saveSchedules(fid: String, cid: String, list: List<Schedule>) {
-        childRef(fid, cid).update("schedules", list.map { scheduleMap(it) }).await()
+        patchChild(cid, JSONObject().put("schedules", JSONArray(list.map { scheduleJson(it) })))
     }
 
     suspend fun setAppAllowed(fid: String, cid: String, pkg: String, allowed: Boolean) {
-        val v = if (allowed) FieldValue.arrayUnion(pkg) else FieldValue.arrayRemove(pkg)
-        childRef(fid, cid).update("allowedApps", v).await()
+        rpc("sp_set_app_allowed", JSONObject().put("p_child", cid).put("p_pkg", pkg).put("p_allowed", allowed))
     }
 
     suspend fun renameChild(fid: String, cid: String, name: String, emoji: String) {
-        childRef(fid, cid).update(mapOf("name" to name, "emoji" to emoji)).await()
+        patchChild(cid, JSONObject().put("name", name).put("emoji", emoji))
     }
 
     suspend fun unpairChild(fid: String, cid: String) {
-        childRef(fid, cid).update(mapOf("deviceUid" to null, "deviceName" to "", "protection" to false)).await()
+        patchChild(
+            cid,
+            JSONObject().put("device_token_hash", JSONObject.NULL).put("device_name", "").put("protection", false)
+        )
     }
 
     suspend fun deleteChild(fid: String, cid: String) {
-        childRef(fid, cid).delete().await()
+        authed("DELETE", "/rest/v1/sp_children?id=eq.${q(cid)}")
     }
 
     /** Parent gives (delta > 0) or deducts (delta < 0) stars/gems. A fine can never take the balance below 0. */
     suspend fun adjustPoints(c: Child, cur: Currency, delta: Long, note: String) {
-        val bal = if (cur == Currency.STAR) c.stars else c.gems
-        val d = if (delta < 0) -minOf(-delta, bal) else delta
-        if (d == 0L) return
-        val ref = childRef(c.familyId, c.id)
-        val field = if (cur == Currency.STAR) "stars" else "gems"
-        val batch = db.batch()
-        batch.update(ref, field, FieldValue.increment(d))
-        batch.set(ref.collection("ledger").document(), ledgerMap(if (d > 0) "REWARD" else "FINE", cur, d, note, "parent"))
-        batch.commit().await()
+        rpc(
+            "sp_adjust_points",
+            JSONObject().put("p_child", c.id).put("p_currency", cur.name).put("p_delta", delta).put("p_note", note)
+        )
     }
 
-    fun observeLedger(fid: String, cid: String, limit: Long = 60): Flow<List<LedgerEntry>> = callbackFlow {
-        val reg = childRef(fid, cid).collection("ledger")
-            .orderBy("at", Query.Direction.DESCENDING).limit(limit)
-            .addSnapshotListener { snap, err ->
-                if (err == null && snap != null) {
-                    trySend(snap.documents.map { d ->
-                        val at = d.getTimestamp("at", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        LedgerEntry(
-                            id = d.id,
-                            kind = d.getString("kind") ?: "",
-                            currency = parseCurrency(d.getString("currency") ?: "STAR"),
-                            amount = d.getLong("amount") ?: 0L,
-                            note = d.getString("note") ?: "",
-                            source = d.getString("source") ?: "",
-                            at = at?.toDate()?.time ?: System.currentTimeMillis()
-                        )
-                    })
-                }
-            }
-        awaitClose { reg.remove() }
-    }
-
-    // ---------------------------------------------------------------- kid phone
-
-    /** Emits null when the child doc is gone or this phone is no longer allowed to read it (= unpaired). */
-    fun observeChildAsKid(fid: String, cid: String): Flow<Child?> = callbackFlow {
-        val reg = childRef(fid, cid).addSnapshotListener { snap, err ->
-            if (err != null) {
-                if (err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) trySend(null)
-            } else if (snap != null) {
-                if (snap.exists()) trySend(snap.toChild(fid))
-                else if (!snap.metadata.isFromCache) trySend(null)
-            }
+    fun observeLedger(fid: String, cid: String, limit: Long = 60): Flow<List<LedgerEntry>> = poll(4_000L) {
+        if (kidToken != null) {
+            val body = rpcOpen(
+                "sp_kid_ledger",
+                JSONObject().put("p_child", cid).put("p_token", kidToken).put("p_limit", limit)
+            )
+            val t = body.trim()
+            if (t.isEmpty() || t == "null") emptyList()
+            else JSONArray(t).objects().map { ledgerFrom(it, it.l("at_ms")) }
+        } else {
+            val a = JSONArray(
+                authed(
+                    "GET",
+                    "/rest/v1/sp_ledger?select=id,kind,currency,amount,note,source,at&child_id=eq.${q(cid)}&order=at.desc&limit=$limit"
+                )
+            )
+            a.objects().map { ledgerFrom(it, isoMs(it.s("at")).takeIf { ms -> ms > 0 } ?: System.currentTimeMillis()) }
         }
-        awaitClose { reg.remove() }
+    }
+
+    // ---------------------------------------------------------------- kid phone: pairing + sync
+
+    private val kidToken: String? get() = kidPrefs.getString("token", null)
+
+    fun clearKid() {
+        synchronized(opsLock) { kidPrefs.edit().clear().apply() }
+        pendingVersion.update { it + 1 }
     }
 
     suspend fun claimPair(code: String, deviceName: String): PairResult {
-        signInAnonymously()
-        val doc = db.collection("pairCodes").document(code).get().await()
-        if (!doc.exists()) throw IllegalStateException("code_invalid")
-        val fid = doc.getString("familyId") ?: throw IllegalStateException("code_invalid")
-        val cid = doc.getString("childId") ?: throw IllegalStateException("code_invalid")
-        val exp = doc.getLong("expiresAt") ?: 0L
-        if (exp < System.currentTimeMillis()) throw IllegalStateException("code_expired")
-        val me = uid ?: throw IllegalStateException("no_auth")
-        childRef(fid, cid).update(
-            mapOf(
-                "claimCode" to code,
-                "deviceUid" to me,
-                "deviceName" to deviceName,
-                "pairCode" to null,
-                "pairExpires" to 0L
-            )
-        ).await()
-        try { doc.reference.delete().await() } catch (e: Exception) { /* parent app cleans up */ }
-        return PairResult(fid, cid)
+        val t0 = SystemClock.elapsedRealtime()
+        val body = rpcOpen("sp_kid_claim", JSONObject().put("p_code", code).put("p_device_name", deviceName))
+        val o = jsonOrNull(body) ?: throw IllegalStateException("code_invalid")
+        val err = o.s("error")
+        if (err != null) throw IllegalStateException(err)
+        val token = o.s("token") ?: throw IllegalStateException("code_invalid")
+        kidPrefs.edit().clear().putString("token", token).apply()
+        TrustedClock.sync(o.l("server_ms") + (SystemClock.elapsedRealtime() - t0) / 2)
+        return PairResult(o.getString("family_id"), o.getString("child_id"))
     }
 
-    /** Heartbeat + server time sync. Safe to call when offline (just times out). */
-    suspend fun heartbeat(fid: String, cid: String, protection: Boolean, appVersion: String) {
-        val ref = childRef(fid, cid)
-        withTimeoutOrNull(25_000L) {
-            ref.update(
-                mapOf(
-                    "lastSeen" to FieldValue.serverTimestamp(),
-                    "protection" to protection,
-                    "appVersion" to appVersion
-                )
-            ).await()
-            val snap = ref.get(Source.SERVER).await()
-            snap.getTimestamp("lastSeen")?.let { TrustedClock.sync(it.toDate().time) }
+    private suspend fun kidCall(fn: String, args: JSONObject): JSONObject? {
+        val t0 = SystemClock.elapsedRealtime()
+        val o = jsonOrNull(rpcOpen(fn, args)) ?: return null
+        if (!o.isNull("server_ms")) TrustedClock.sync(o.l("server_ms") + (SystemClock.elapsedRealtime() - t0) / 2)
+        return o
+    }
+
+    /**
+     * One round trip loop of the kid phone: sends queued redeem/earn actions, then heartbeat + fresh state.
+     * Returns null when this phone is no longer paired. Throws when offline (caller keeps the last state).
+     */
+    suspend fun kidSync(fid: String, cid: String, protection: Boolean, appVersion: String): Child? {
+        val token = kidToken ?: return null
+        val ops = synchronized(opsLock) { loadOps().take(50) }
+        var applied: Child? = null
+        if (ops.isNotEmpty()) {
+            val o = kidCall(
+                "sp_kid_apply",
+                JSONObject().put("p_child", cid).put("p_token", token).put("p_ops", JSONArray(ops))
+            ) ?: return null
+            val sent = ops.map { it.optString("id") }.toSet()
+            synchronized(opsLock) { saveOps(loadOps().filter { it.optString("id") !in sent }) }
+            applied = childFrom(o)
+        }
+        return try {
+            val o = kidCall(
+                "sp_kid_sync",
+                JSONObject().put("p_child", cid).put("p_token", token)
+                    .put("p_protection", protection).put("p_version", appVersion)
+            ) ?: return null
+            childFrom(o)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            applied ?: throw e
         }
     }
 
     suspend fun updateInstalledApps(fid: String, cid: String, apps: List<AppInfo>) {
-        childRef(fid, cid).update(
-            "installedApps",
-            apps.map { mapOf("p" to it.pkg, "l" to it.label) }
-        ).await()
+        val token = kidToken ?: return
+        val arr = JSONArray(apps.map { JSONObject().put("p", it.pkg).put("l", it.label) })
+        rpcOpen("sp_kid_set_apps", JSONObject().put("p_child", cid).put("p_token", token).put("p_apps", arr))
     }
 
-    /** Spend stars/gems to extend unlock time. Works offline (queued) thanks to Firestore's local cache. */
+    // ---------------------------------------------------------------- kid phone: offline-safe actions
+
+    private val opsLock = Any()
+
+    /** Bumped whenever the local queue changes, so the kid app can re-apply it on top of the last server state. */
+    val pendingVersion = MutableStateFlow(0)
+
+    private fun loadOps(): MutableList<JSONObject> {
+        val a = try { JSONArray(kidPrefs.getString("ops", "[]")) } catch (e: Exception) { JSONArray() }
+        return a.objects().toMutableList()
+    }
+
+    private fun saveOps(l: List<JSONObject>) {
+        kidPrefs.edit().putString("ops", JSONArray(l).toString()).apply()
+    }
+
+    private fun enqueue(op: JSONObject) {
+        synchronized(opsLock) {
+            val l = loadOps()
+            l.add(op)
+            saveOps(l)
+        }
+        pendingVersion.update { it + 1 }
+    }
+
+    /** The last server state of this child with the not-yet-synced local actions applied on top. */
+    fun withPending(c: Child): Child {
+        val ops = synchronized(opsLock) { loadOps() }
+        var cur = c
+        for (op in ops) {
+            when (op.optString("type")) {
+                "redeem" -> {
+                    val star = op.optString("currency") != "GEM"
+                    val n = op.optLong("count")
+                    val bal = if (star) cur.stars else cur.gems
+                    if (n > 0 && bal >= n) {
+                        val per = if (star) cur.starMin else cur.gemMin
+                        val base = maxOf(cur.unlockUntil, op.optLong("at"))
+                        cur = cur.copy(
+                            stars = if (star) cur.stars - n else cur.stars,
+                            gems = if (star) cur.gems else cur.gems - n,
+                            unlockUntil = base + n * per * 60_000L
+                        )
+                    }
+                }
+                "earn" -> {
+                    val day = op.optString("day")
+                    val used = if (cur.earnDay == day) cur.earnToday else 0L
+                    val g = minOf(op.optLong("amount"), (cur.dailyCap - used).coerceAtLeast(0L), 10L)
+                    if (g > 0) cur = cur.copy(stars = cur.stars + g, earnDay = day, earnToday = used + g)
+                }
+            }
+        }
+        return cur
+    }
+
+    /** Spend stars/gems to extend unlock time. Works offline: queued locally and applied on the next sync. */
     fun redeem(c: Child, cur: Currency, count: Int): Long {
         require(count > 0)
         val bal = if (cur == Currency.STAR) c.stars else c.gems
         if (bal < count) throw IllegalStateException("not_enough")
         val perUnit = if (cur == Currency.STAR) c.starMin else c.gemMin
         val minutes = count.toLong() * perUnit
-        val newUntil = maxOf(TrustedClock.now(), c.unlockUntil) + minutes * 60_000L
-        val ref = childRef(c.familyId, c.id)
-        val field = if (cur == Currency.STAR) "stars" else "gems"
-        val batch = db.batch()
-        batch.update(ref, mapOf(field to FieldValue.increment(-count.toLong()), "unlockUntil" to newUntil))
-        batch.set(
-            ref.collection("ledger").document(),
-            ledgerMap("REDEEM", cur, -count.toLong(), "+$minutes min", "kid")
+        val at = TrustedClock.now()
+        val newUntil = maxOf(at, c.unlockUntil) + minutes * 60_000L
+        enqueue(
+            JSONObject().put("id", UUID.randomUUID().toString()).put("type", "redeem")
+                .put("currency", cur.name).put("count", count).put("at", at)
         )
-        batch.commit()
         return newUntil
     }
 
@@ -451,21 +613,12 @@ object Repo {
 
     /** Games give stars only (gems are given by parents). Returns the number actually granted (daily cap applies). */
     fun earn(c: Child, amount: Int, source: String, note: String): Int {
-        val used = if (c.earnDay == today()) c.earnToday else 0L
         val grant = minOf(amount.toLong(), earnRoom(c), 10L).toInt()
         if (grant <= 0) return 0
-        val ref = childRef(c.familyId, c.id)
-        val batch = db.batch()
-        batch.update(
-            ref,
-            mapOf(
-                "stars" to FieldValue.increment(grant.toLong()),
-                "earnDay" to today(),
-                "earnToday" to used + grant
-            )
+        enqueue(
+            JSONObject().put("id", UUID.randomUUID().toString()).put("type", "earn")
+                .put("amount", grant).put("day", today()).put("source", source).put("note", note)
         )
-        batch.set(ref.collection("ledger").document(), ledgerMap("EARN", Currency.STAR, grant.toLong(), note, source))
-        batch.commit()
         return grant
     }
 }
