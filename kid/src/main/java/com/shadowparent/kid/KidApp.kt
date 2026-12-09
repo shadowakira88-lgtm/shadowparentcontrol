@@ -54,8 +54,34 @@ class KidPrefs(ctx: Context) {
         get() = sp.getString("lcmd", "") ?: ""
         set(v) { sp.edit().putString("lcmd", v).apply() }
 
+    /** Launchable apps that were on the phone before watching started (trusted). null = not taken yet. */
+    var baseline: Set<String>?
+        get() = sp.getStringSet("base", null)?.toSet()
+        set(v) { sp.edit().putStringSet("base", v).apply() }
+
+    /** New apps and their decision: {"pkg": {"s": status, "l": label}} */
+    var gateJson: String
+        get() = sp.getString("gate", "{}") ?: "{}"
+        set(v) { sp.edit().putString("gate", v).apply() }
+
+    /** Apps approved with the parent PIN on this phone, not yet reported to the server. */
+    var pinQueue: List<String>
+        get() = (sp.getStringSet("pinq", emptySet()) ?: emptySet()).toList()
+        set(v) { sp.edit().putStringSet("pinq", v.toSet()).apply() }
+
+    /** Last remote "update Shadow Kid" request we handled. */
+    var lastUpdateReq: Long
+        get() = sp.getLong("ureq", 0L)
+        set(v) { sp.edit().putLong("ureq", v).apply() }
+
+    /** Until then the system installer screens are not blocked (remote update). */
+    var installWindowUntil: Long
+        get() = sp.getLong("iwu", 0L)
+        set(v) { sp.edit().putLong("iwu", v).apply() }
+
     fun clearPairing() {
-        sp.edit().remove("fid").remove("cid").remove("psu").remove("lcmd").apply()
+        sp.edit().remove("fid").remove("cid").remove("psu").remove("lcmd").remove("base").remove("gate")
+            .remove("pinq").remove("ureq").remove("iwu").apply()
     }
 }
 
@@ -116,6 +142,20 @@ class KidApp : Application() {
             IntentFilter(Intent.ACTION_SCREEN_ON),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        // a new app was installed: check it at once
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (prefs.paired) {
+                        AppGate.scan(instance)
+                        kick.trySend(Unit)
+                    }
+                }
+            },
+            IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         startSync()
     }
 
@@ -129,6 +169,27 @@ class KidApp : Application() {
     }
 
     /** A new parent "Lock" ends any PIN session on this phone and switches the screen off once. */
+    fun kickSync() { kick.trySend(Unit) }
+
+    private var gateTick = 0
+
+    /** New apps: report to the parent, bring back decisions. */
+    private suspend fun syncGate(cid: String) {
+        AppGate.scan(instance)
+        gateTick++
+        if (!AppGate.needsServer(gateTick)) return
+        val pin = AppGate.pinQueue()
+        val res = Repo.kidApps(cid, AppGate.openItems(), pin) ?: return
+        AppGate.applyServer(res, pin)
+    }
+
+    /** The parent asked (Family Installer) for the newest Shadow Kid. */
+    private fun handleUpdateRequest(c: Child) {
+        if (c.updateReq <= prefs.lastUpdateReq) return
+        prefs.lastUpdateReq = c.updateReq
+        scope.launch(Dispatchers.Default) { KidInstaller.updateNow(instance) }
+    }
+
     private fun onCommandSeen(cmd: Command) {
         if (prefs.lastCmd == cmd.name) return
         prefs.lastCmd = cmd.name
@@ -173,6 +234,8 @@ class KidApp : Application() {
                         serverChild = c
                         child.value = Repo.withPending(c)
                         onCommandSeen(c.command)
+                        handleUpdateRequest(c)
+                        try { syncGate(cid) } catch (e: CancellationException) { throw e } catch (e: Exception) { /* later */ }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) { /* offline: keep the last state, try again */ }

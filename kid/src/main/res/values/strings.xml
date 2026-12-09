@@ -65,4 +65,15 @@
     <string name="lock_screen_hint">Mum or dad locked this phone. Enter the parent PIN to open it.</string>
     <string name="lock_call">Phone</string>
     <string name="lock_wait">Too many tries. Wait %1$d s.</string>
+    <string name="block_new_app">🔒 New app. Waiting for mum or dad to approve it.</string>
+    <string name="block_app_lock">🔒 Locked. Ask mum or dad for the PIN.</string>
+    <string name="lock_app_title">App locked</string>
+    <string name="lock_app_hint">Enter the parent PIN to open this app for a while.</string>
+    <string name="lock_new_title">New app</string>
+    <string name="lock_new_hint">Mum or dad was told. Wait for approval, or enter the parent PIN to approve it now.</string>
+    <string name="lock_new_rejected">Mum or dad said no to this app. Only the parent PIN can open it.</string>
+    <string name="lock_home">Home</string>
+    <string name="update_channel">Update</string>
+    <string name="update_notif_title">Shadow Kid update ready</string>
+    <string name="update_notif_text">Tap to finish the update</string>
 </resources>

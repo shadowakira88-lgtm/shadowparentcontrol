@@ -113,4 +113,17 @@
         <item>Sat</item>
     </string-array>
     <string name="confirm_email_sent">Account created. Check your e-mail to confirm it, then log in.</string>
+    <string name="lock_apps">Lock all apps</string>
+    <string name="cmd_hint_apps">Lock all apps: the phone stays usable, but opening any app that is not on the allowed list asks for the parent PIN.</string>
+    <string name="st_app_lock">All apps locked (PIN needed)</string>
+    <string name="req_title">New app on your child\'s phone</string>
+    <string name="req_text">%1$s installed %2$s</string>
+    <string name="req_approve">Approve</string>
+    <string name="req_reject">Reject</string>
+    <string name="bio_title">Unlock Shadow Parent</string>
+    <string name="bio_use">👆 Use fingerprint / face</string>
+    <string name="bio_cancel">Use PIN</string>
+    <string name="watch_channel">Approvals</string>
+    <string name="watch_title">New app waiting for approval</string>
+    <string name="watch_text">%1$d new app(s): %2$s</string>
 </resources>

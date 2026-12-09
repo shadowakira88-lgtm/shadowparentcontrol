@@ -8,6 +8,7 @@ class ParentApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Repo.init(this, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY)
+        ApprovalWatch.schedule(this)
         UpdateManager.start(this, BuildConfig.GITHUB_REPO, BuildConfig.UPDATE_ASSET, BuildConfig.VERSION_CODE)
     }
 }

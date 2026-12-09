@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.net.Uri
 import com.shadowparent.core.Avatars
+import com.shadowparent.core.AppRequest
 
 data class PairingUi(val childId: String, val code: String?, val error: Boolean)
 
@@ -42,6 +43,7 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
     val family = MutableStateFlow<Family?>(null)
     val children = MutableStateFlow<List<Child>>(emptyList())
     val childrenLoaded = MutableStateFlow(false)
+    val requests = MutableStateFlow<List<AppRequest>>(emptyList())
     val pairing = MutableStateFlow<PairingUi?>(null)
     val toast = MutableStateFlow<String?>(null)
 
@@ -65,6 +67,7 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
             auth.value = Auth.SignedOut
             family.value = null
             children.value = emptyList()
+            requests.value = emptyList()
             childrenLoaded.value = false
             unlocked = false
             return
@@ -95,6 +98,9 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
                 children.value = it
                 childrenLoaded.value = true
             }
+        }
+        jobs += viewModelScope.launch {
+            Repo.observeRequests(fid).collect { requests.value = it }
         }
         jobs += viewModelScope.launch {
             while (true) {
@@ -217,6 +223,11 @@ class ParentVM(app: Application) : AndroidViewModel(app) {
     fun deleteChild(c: Child) = launchSafe { Repo.deleteChild(c.familyId, c.id) }
 
     // ------------------------------------------------------------ lock control
+
+    fun decideApp(r: AppRequest, approve: Boolean) = launchSafe {
+        Repo.decideApp(r.childId, r.pkg, approve)
+        requests.value = requests.value.filter { it.id != r.id }
+    }
 
     fun setCommand(c: Child, cmd: Command) = launchSafe { Repo.setCommand(c.familyId, c.id, cmd) }
     fun grant(c: Child, minutes: Int) = launchSafe { Repo.grantMinutes(c, minutes) }

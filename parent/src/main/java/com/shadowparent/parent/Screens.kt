@@ -64,6 +64,7 @@ import com.shadowparent.core.ui.ChildAvatar
 import com.shadowparent.core.ui.SchoolInfo
 import java.time.LocalDate
 import com.shadowparent.core.ui.UpdateBanner
+import androidx.fragment.app.FragmentActivity
 
 @Composable
 fun ParentRoot(vm: ParentVM) {
@@ -207,19 +208,31 @@ fun FamilySetupScreen(vm: ParentVM) {
 fun PinGate(vm: ParentVM) {
     var error by remember { mutableStateOf<String?>(null) }
     val wrong = stringResource(R.string.pin_wrong)
+    val ctx = LocalContext.current
+    val act = ctx as? FragmentActivity
+    val canBio = remember { act != null && biometricAvailable(ctx) }
+    val bioTitle = stringResource(R.string.bio_title)
+    val bioCancel = stringResource(R.string.bio_cancel)
+    val askBio = { if (act != null) promptBiometric(act, bioTitle, bioCancel) { vm.unlocked = true } }
+    LaunchedEffect(Unit) { if (canBio) askBio() }
     Centered {
-        PinPad(
-            title = stringResource(R.string.pin_enter),
-            error = error,
-            onSubmit = { p ->
-                if (vm.checkPin(p)) {
-                    error = null
-                    vm.unlocked = true
-                } else {
-                    error = wrong
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PinPad(
+                title = stringResource(R.string.pin_enter),
+                error = error,
+                onSubmit = { p ->
+                    if (vm.checkPin(p)) {
+                        error = null
+                        vm.unlocked = true
+                    } else {
+                        error = wrong
+                    }
                 }
+            )
+            if (canBio) {
+                TextButton(onClick = { askBio() }) { Text(stringResource(R.string.bio_use)) }
             }
-        )
+        }
     }
 }
 
@@ -256,6 +269,7 @@ fun HomeScreen(vm: ParentVM, onOpenChild: (String) -> Unit, onSettings: () -> Un
     ) { pad ->
       Column(Modifier.padding(pad).fillMaxSize()) {
         UpdateBanner()
+        Column(Modifier.padding(horizontal = 16.dp)) { RequestCards(vm, null) }
         if (loaded && children.isEmpty()) {
             Column(
                 Modifier.weight(1f).fillMaxSize().padding(32.dp),

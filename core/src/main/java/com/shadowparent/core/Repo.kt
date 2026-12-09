@@ -318,13 +318,14 @@ object Repo {
             pairCode = o.s("pair_code"),
             pairExpires = o.l("pair_expires"),
             birthDate = o.s("birth_date"),
-            avatarVer = if (o.has("has_avatar") && !o.b("has_avatar")) 0 else o.l("avatar_ver").toInt()
+            avatarVer = if (o.has("has_avatar") && !o.b("has_avatar")) 0 else o.l("avatar_ver").toInt(),
+            updateReq = o.l("update_req")
         )
     }
 
     private const val CHILD_COLS =
         "id,family_id,name,emoji,paired,device_name,last_seen,stars,gems,command,unlock_until,schedules,allowed_apps," +
-            "installed_apps,earn_day,earn_today,protection,app_version,pair_code,pair_expires,birth_date,avatar_ver,has_avatar," +
+            "installed_apps,earn_day,earn_today,protection,app_version,pair_code,pair_expires,birth_date,avatar_ver,has_avatar,update_req," +
             "sp_families(star_min,gem_min,daily_cap,pin_salt,pin_hash)"
 
     private fun ledgerFrom(o: JSONObject, atMs: Long) = LedgerEntry(
@@ -407,6 +408,34 @@ object Repo {
 
     suspend fun setCommand(fid: String, cid: String, cmd: Command) {
         patchChild(cid, JSONObject().put("command", cmd.name))
+    }
+
+    /** Asks the kid phone to download and install the newest Shadow Kid (used by Family Installer). */
+    suspend fun requestKidUpdate(cid: String) {
+        patchChild(cid, JSONObject().put("update_req", System.currentTimeMillis()))
+    }
+
+    // ---------------------------------------------------------------- new app approvals (parent)
+
+    private fun requestFrom(o: JSONObject) = AppRequest(
+        id = o.s("id") ?: "",
+        familyId = o.s("family_id") ?: "",
+        childId = o.s("child_id") ?: "",
+        pkg = o.s("pkg") ?: "",
+        label = o.s("label") ?: "",
+        status = o.s("status") ?: "pending",
+        createdMs = isoMs(o.s("created_at"))
+    )
+
+    suspend fun pendingRequests(fid: String): List<AppRequest> {
+        val a = JSONArray(authed("GET", "/rest/v1/sp_app_requests?select=*&family_id=eq.${q(fid)}&status=eq.pending&order=created_at.desc"))
+        return a.objects().map { requestFrom(it) }
+    }
+
+    fun observeRequests(fid: String): Flow<List<AppRequest>> = poll(5_000L) { pendingRequests(fid) }
+
+    suspend fun decideApp(cid: String, pkg: String, approve: Boolean) {
+        rpc("sp_decide_app", JSONObject().put("p_child", cid).put("p_pkg", pkg).put("p_approve", approve))
     }
 
     suspend fun setUnlockUntil(fid: String, cid: String, untilMs: Long) {
@@ -550,6 +579,23 @@ object Repo {
         } catch (e: Exception) {
             applied ?: throw e
         }
+    }
+
+    /**
+     * New apps found on this phone + apps approved with the parent PIN go up; the decision for every request comes back
+     * as a list of (package, label, status). Returns null when the phone is not paired.
+     */
+    suspend fun kidApps(cid: String, fresh: List<AppInfo>, pinApproved: List<String>): List<Triple<String, String, String>>? {
+        val token = kidToken ?: return null
+        val body = rpcOpen(
+            "sp_kid_apps",
+            JSONObject().put("p_child", cid).put("p_token", token)
+                .put("p_new", JSONArray(fresh.map { JSONObject().put("p", it.pkg).put("l", it.label) }))
+                .put("p_pin", JSONArray(pinApproved))
+        )
+        val t = body.trim()
+        if (t.isEmpty() || t == "null") return null
+        return JSONArray(t).objects().map { Triple(it.s("p") ?: "", it.s("l") ?: "", it.s("s") ?: "pending") }
     }
 
     suspend fun updateInstalledApps(fid: String, cid: String, apps: List<AppInfo>) {

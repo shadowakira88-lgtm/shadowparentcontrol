@@ -44,11 +44,18 @@ object Guard {
         "com.android.incallui", "com.google.android.dialer", "com.android.dialer",
         "com.samsung.android.dialer", "com.samsung.android.incallui", "com.android.emergency"
     )
-    private val protectedPkgs = setOf(
-        "com.android.settings", "com.samsung.android.settings",
+    private val installerPkgs = setOf(
         "com.google.android.packageinstaller", "com.android.packageinstaller",
         "com.samsung.android.packageinstaller", "com.miui.packageinstaller"
     )
+    private val protectedPkgs = installerPkgs + setOf("com.android.settings", "com.samsung.android.settings")
+
+    /** "Lock all apps": apps the parent PIN opened for a while (package -> until). */
+    private val appUnlocks = HashMap<String, Long>()
+
+    fun unlockApp(pkg: String, minutes: Int) {
+        appUnlocks[pkg] = TrustedClock.now() + minutes * 60_000L
+    }
 
     private var cacheAt = 0L
     private var dynamicAllowed: Set<String> = emptySet()
@@ -74,7 +81,8 @@ object Guard {
         val reason: Reason,
         val protectedApp: Boolean = false,
         val schedule: Schedule? = null,
-        val untilMs: Long = 0L
+        val untilMs: Long = 0L,
+        val gateStatus: String = ""
     )
 
     private fun refresh(ctx: Context) {
@@ -115,17 +123,24 @@ object Guard {
         if (pkg == ctx.packageName || pkg in systemAllowed || pkg in dynamicAllowed) return null
         val now = TrustedClock.now()
         if (now < prefs.parentSessionUntil) return null
+        if (pkg in installerPkgs && now < prefs.installWindowUntil) return null
         if (pkg in protectedPkgs) return Block(Reason.PARENT_LOCK, protectedApp = true)
+        // an app installed after watching started waits for approval, whatever the lock state is
+        AppGate.ensure(ctx, pkg)
+        AppGate.statusOf(pkg)?.let { if (it != AppGate.APPROVED) return Block(Reason.NEW_APP, gateStatus = it) }
         val c = KidApp.child.value ?: return null
         val e = Policy.effective(c, now)
         if (!e.locked) return null
         if (pkg in c.allowedApps) return null
+        if (e.reason == Reason.APP_LOCK && now < (appUnlocks[pkg] ?: 0L)) return null
         return Block(e.reason, schedule = e.schedule, untilMs = e.untilMs)
     }
 
     fun message(ctx: Context, b: Block): String = when {
         b.protectedApp -> ctx.getString(R.string.block_protected)
         b.reason == Reason.PARENT_LOCK -> ctx.getString(R.string.block_parent_lock)
+        b.reason == Reason.NEW_APP -> ctx.getString(R.string.block_new_app)
+        b.reason == Reason.APP_LOCK -> ctx.getString(R.string.block_app_lock)
         b.reason == Reason.SCHEDULE ->
             ctx.getString(R.string.block_schedule, b.schedule?.label ?: "", fmtClock(b.untilMs))
         else -> ctx.getString(R.string.block_no_time)
@@ -175,19 +190,31 @@ class GuardService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
-    /** Sends the child home and shows a short message at the top of the screen. */
+    /** Sends the child home with a short message, or covers the app with the PIN screen (lock all apps / new app). */
     private fun evaluate() {
         val ctx = LocaleHelper.wrap(this)
         if (Guard.hardLocked()) {
             val p = currentPkg
-            if (p != null && Guard.isCallPkg(this, p)) hideLock() else showLock(ctx)
+            if (p != null && Guard.isCallPkg(this, p)) hideLock() else showLock(ctx, LockMode.PHONE, null)
+            return
+        }
+        val pkg = currentPkg
+        if (pkg == null) {
+            hideLock()
+            return
+        }
+        val block = Guard.decide(this, pkg)
+        if (block == null) {
+            hideLock()
+            return
+        }
+        if (!block.protectedApp && (block.reason == Reason.APP_LOCK || block.reason == Reason.NEW_APP)) {
+            showLock(ctx, if (block.reason == Reason.APP_LOCK) LockMode.APP else LockMode.NEW_APP, pkg, block.gateStatus)
             return
         }
         hideLock()
-        val pkg = currentPkg ?: return
-        val block = Guard.decide(this, pkg) ?: return
         performGlobalAction(GLOBAL_ACTION_HOME)
-        showBanner(Guard.message(LocaleHelper.wrap(this), block))
+        showBanner(Guard.message(ctx, block))
     }
 
     private fun showBanner(text: String) {
@@ -220,6 +247,10 @@ class GuardService : AccessibilityService() {
 
     // ---------------------------------------------------------------- full "lock phone" screen with parent PIN
 
+    private enum class LockMode { PHONE, APP, NEW_APP }
+
+    private var lockMode = LockMode.PHONE
+    private var lockPkg: String? = null
     private var lockView: View? = null
     private var pinText: TextView? = null
     private var pinMsg: TextView? = null
@@ -227,8 +258,22 @@ class GuardService : AccessibilityService() {
     private var wrongCount = 0
     private var coolUntil = 0L
 
-    private fun showLock(ctx: Context) {
-        if (lockView != null) return
+    private fun appLabel(pkg: String?): String {
+        if (pkg == null) return ""
+        return try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) {
+            AppGate.labelOf(pkg) ?: pkg
+        }
+    }
+
+    private fun showLock(ctx: Context, mode: LockMode, pkg: String?, gateStatus: String = "") {
+        if (lockView != null) {
+            if (lockMode == mode && lockPkg == pkg) return
+            hideLock()
+        }
+        lockMode = mode
+        lockPkg = pkg
         removeBanner()
         typed = StringBuilder()
         val dp = resources.displayMetrics.density
@@ -249,8 +294,20 @@ class GuardService : AccessibilityService() {
             return t
         }
         root.addView(label("🔒", 44f))
-        root.addView(label(ctx.getString(R.string.lock_screen_title), 22f, true))
-        root.addView(label(ctx.getString(R.string.lock_screen_hint), 14f).also { it.setPadding(0, px(6), 0, px(14)) })
+        val title = when (mode) {
+            LockMode.PHONE -> ctx.getString(R.string.lock_screen_title)
+            LockMode.APP -> ctx.getString(R.string.lock_app_title)
+            LockMode.NEW_APP -> ctx.getString(R.string.lock_new_title)
+        }
+        val hint = when (mode) {
+            LockMode.PHONE -> ctx.getString(R.string.lock_screen_hint)
+            LockMode.APP -> ctx.getString(R.string.lock_app_hint)
+            LockMode.NEW_APP ->
+                if (gateStatus == AppGate.REJECTED) ctx.getString(R.string.lock_new_rejected) else ctx.getString(R.string.lock_new_hint)
+        }
+        root.addView(label(title, 22f, true))
+        if (mode != LockMode.PHONE) root.addView(label(appLabel(pkg), 18f))
+        root.addView(label(hint, 14f).also { it.setPadding(0, px(6), 0, px(14)) })
         val dots = label("", 28f)
         dots.minHeight = px(40)
         pinText = dots
@@ -291,13 +348,17 @@ class GuardService : AccessibilityService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val call = android.widget.Button(this)
-        call.text = "📞 " + ctx.getString(R.string.lock_call)
+        call.text = if (mode == LockMode.PHONE) "📞 " + ctx.getString(R.string.lock_call) else "🏠 " + ctx.getString(R.string.lock_home)
         call.setTextColor(Color.WHITE)
         call.setBackgroundColor(0x33FFFFFF)
         call.setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: Exception) { /* no dialer */ }
+            if (mode == LockMode.PHONE) {
+                try {
+                    startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) { /* no dialer */ }
+            } else {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
         }
         val clp = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52))
         clp.topMargin = px(14)
@@ -328,7 +389,15 @@ class GuardService : AccessibilityService() {
         val ok = c != null && typed.isNotEmpty() && com.shadowparent.core.Pin.verify(typed.toString(), c.pinSalt, c.pinHash)
         if (ok) {
             wrongCount = 0
-            KidApp.instance.prefs.parentSessionUntil = TrustedClock.now() + 15 * 60_000L
+            val pkg = lockPkg
+            when (lockMode) {
+                LockMode.PHONE -> KidApp.instance.prefs.parentSessionUntil = TrustedClock.now() + 15 * 60_000L
+                LockMode.APP -> if (pkg != null) Guard.unlockApp(pkg, 15)
+                LockMode.NEW_APP -> if (pkg != null) {
+                    AppGate.approveByPin(pkg)
+                    KidApp.instance.kickSync()
+                }
+            }
             hideLock()
             return
         }
@@ -352,6 +421,7 @@ class GuardService : AccessibilityService() {
             // already gone
         }
         lockView = null
+        lockPkg = null
         pinText = null
         pinMsg = null
     }

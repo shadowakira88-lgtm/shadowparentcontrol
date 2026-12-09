@@ -134,6 +134,7 @@ fun ControlTab(vm: ParentVM, c: Child, now: Long) {
                 Text(txt, color = col, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
         }
+        RequestCards(vm, c.id)
         if (!c.paired) {
             Text(stringResource(R.string.not_paired))
             Button(onClick = { vm.startPairing(c.id) }) { Text(stringResource(R.string.pair_code_btn)) }
@@ -149,7 +150,11 @@ fun ControlTab(vm: ParentVM, c: Child, now: Long) {
                     vm.setCommand(c, Command.AUTO)
                 }
             }
+            CmdButton("🔐 " + stringResource(R.string.lock_apps), c.command == Command.APPLOCK, ShadowRed, Modifier.fillMaxWidth()) {
+                vm.setCommand(c, Command.APPLOCK)
+            }
             Text(stringResource(R.string.cmd_hint), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.cmd_hint_apps), style = MaterialTheme.typography.bodySmall)
 
             SectionTitle(stringResource(R.string.timer_title))
             Button(onClick = { grant = true }, modifier = Modifier.fillMaxWidth()) {

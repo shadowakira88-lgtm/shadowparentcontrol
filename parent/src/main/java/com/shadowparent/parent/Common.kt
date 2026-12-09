@@ -47,6 +47,13 @@ import com.shadowparent.core.fmtDuration
 import com.shadowparent.core.ui.ShadowGreen
 import com.shadowparent.core.ui.ShadowRed
 import kotlinx.coroutines.delay
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
+import androidx.core.content.ContextCompat
+import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.collectAsState
 
 @Composable
 fun nowTicker(period: Long = 15_000L): State<Long> =
@@ -67,6 +74,7 @@ fun describeState(ctx: Context, c: Child, now: Long): Pair<String, Color> {
         Reason.TIME_LEFT ->
             ctx.getString(R.string.st_time_left, fmtDuration(ctx, e.untilMs - now), fmtClock(e.untilMs)) to ShadowGreen
         Reason.NO_TIME -> ctx.getString(R.string.st_no_time) to ShadowRed
+        Reason.APP_LOCK, Reason.NEW_APP -> ctx.getString(R.string.st_app_lock) to ShadowRed
     }
 }
 
@@ -176,4 +184,47 @@ fun GrantDialog(onGrant: (Int) -> Unit, onUntil: (Int, Int) -> Unit, onDismiss: 
             dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
         )
     }
+}
+
+// ------------------------------------------------------------------ new app approvals
+
+/** Cards for apps installed on a kid phone that wait for a decision. [childId] = null shows every child. */
+@Composable
+fun RequestCards(vm: ParentVM, childId: String?) {
+    val list by vm.requests.collectAsState()
+    val kids by vm.children.collectAsState()
+    val shown = list.filter { childId == null || it.childId == childId }
+    if (shown.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        shown.forEach { r ->
+            val who = kids.firstOrNull { it.id == r.childId }?.name ?: ""
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("📲 " + stringResource(R.string.req_title), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.req_text, who, r.label.ifBlank { r.pkg }))
+                    Text(r.pkg, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { vm.decideApp(r, true) }) { Text(stringResource(R.string.req_approve)) }
+                        OutlinedButton(onClick = { vm.decideApp(r, false) }) { Text(stringResource(R.string.req_reject)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ biometric
+
+fun biometricAvailable(ctx: Context): Boolean =
+    BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+
+fun promptBiometric(act: FragmentActivity, title: String, cancel: String, onOk: () -> Unit) {
+    val info = BiometricPrompt.PromptInfo.Builder()
+        .setTitle(title)
+        .setNegativeButtonText(cancel)
+        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+        .build()
+    BiometricPrompt(act, ContextCompat.getMainExecutor(act), object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { onOk() }
+    }).authenticate(info)
 }

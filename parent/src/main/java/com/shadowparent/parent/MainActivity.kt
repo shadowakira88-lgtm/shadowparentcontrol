@@ -3,14 +3,18 @@ package com.shadowparent.parent
 import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
+import android.Manifest
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import com.shadowparent.core.LocaleHelper
 import com.shadowparent.core.Repo
 import com.shadowparent.core.ui.ShadowTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val vm: ParentVM by viewModels()
     private var leftAt = 0L
 
@@ -20,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             ShadowTheme {
                 ParentRoot(vm)

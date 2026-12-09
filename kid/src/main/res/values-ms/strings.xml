@@ -65,4 +65,15 @@
     <string name="lock_screen_hint">Ibu atau ayah telah mengunci telefon ini. Masukkan PIN ibu bapa untuk buka.</string>
     <string name="lock_call">Telefon</string>
     <string name="lock_wait">Terlalu banyak cubaan. Tunggu %1$d s.</string>
+    <string name="block_new_app">🔒 App baharu. Menunggu ibu atau ayah luluskan.</string>
+    <string name="block_app_lock">🔒 Dikunci. Minta PIN daripada ibu atau ayah.</string>
+    <string name="lock_app_title">App dikunci</string>
+    <string name="lock_app_hint">Masukkan PIN ibu bapa untuk buka app ini seketika.</string>
+    <string name="lock_new_title">App baharu</string>
+    <string name="lock_new_hint">Ibu atau ayah sudah dimaklumkan. Tunggu kelulusan, atau masukkan PIN ibu bapa untuk lulus sekarang.</string>
+    <string name="lock_new_rejected">Ibu atau ayah tidak membenarkan app ini. Hanya PIN ibu bapa boleh membukanya.</string>
+    <string name="lock_home">Skrin utama</string>
+    <string name="update_channel">Kemas kini</string>
+    <string name="update_notif_title">Kemas kini Shadow Kid sedia</string>
+    <string name="update_notif_text">Ketik untuk siapkan kemas kini</string>
 </resources>

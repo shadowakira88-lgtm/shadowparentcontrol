@@ -66,4 +66,6 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }

@@ -113,4 +113,17 @@
         <item>Sab</item>
     </string-array>
     <string name="confirm_email_sent">Akaun dicipta. Semak e-mel untuk mengesahkan, kemudian log masuk.</string>
+    <string name="lock_apps">Kunci semua app</string>
+    <string name="cmd_hint_apps">Kunci semua app: telefon masih boleh digunakan, tetapi membuka mana-mana app yang tiada dalam senarai dibenarkan akan minta PIN ibu bapa.</string>
+    <string name="st_app_lock">Semua app dikunci (perlu PIN)</string>
+    <string name="req_title">App baharu di telefon anak</string>
+    <string name="req_text">%1$s memasang %2$s</string>
+    <string name="req_approve">Lulus</string>
+    <string name="req_reject">Tolak</string>
+    <string name="bio_title">Buka Shadow Parent</string>
+    <string name="bio_use">👆 Guna cap jari / muka</string>
+    <string name="bio_cancel">Guna PIN</string>
+    <string name="watch_channel">Kelulusan</string>
+    <string name="watch_title">App baharu menunggu kelulusan</string>
+    <string name="watch_text">%1$d app baharu: %2$s</string>
 </resources>

@@ -3,9 +3,10 @@ package com.shadowparent.core
 enum class Currency { STAR, GEM }
 
 /** Parent's instant command. AUTO = follow schedules + purchased time. */
-enum class Command { AUTO, LOCKED, UNLOCKED }
+/** APPLOCK = phone stays usable, but every app that is not on the allowed list asks for the parent PIN. */
+enum class Command { AUTO, LOCKED, UNLOCKED, APPLOCK }
 
-enum class Reason { PARENT_LOCK, PARENT_UNLOCK, SCHEDULE, TIME_LEFT, NO_TIME }
+enum class Reason { PARENT_LOCK, PARENT_UNLOCK, SCHEDULE, TIME_LEFT, NO_TIME, APP_LOCK, NEW_APP }
 
 /** days use java.util.Calendar.DAY_OF_WEEK values: 1 = Sunday ... 7 = Saturday. */
 data class Schedule(
@@ -61,7 +62,9 @@ data class Child(
     val pairExpires: Long,
     val birthDate: String? = null,
     /** 0 = no photo; changes every time the photo changes (used as cache key). */
-    val avatarVer: Int = 0
+    val avatarVer: Int = 0,
+    /** Set by the parent (Family Installer) to ask the kid phone to update Shadow Kid. */
+    val updateReq: Long = 0L
 ) {
     val paired: Boolean get() = !deviceUid.isNullOrEmpty()
 }
@@ -74,4 +77,15 @@ data class LedgerEntry(
     val note: String,
     val source: String,
     val at: Long
+)
+
+/** A newly installed app on a kid phone waiting for (or already given) a parent decision. status: pending / approved / rejected. */
+data class AppRequest(
+    val id: String,
+    val familyId: String,
+    val childId: String,
+    val pkg: String,
+    val label: String,
+    val status: String,
+    val createdMs: Long
 )
