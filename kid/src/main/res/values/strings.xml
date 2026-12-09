@@ -50,7 +50,8 @@
     <string name="session_end">End parent session now</string>
     <string name="session_title">Open the phone for…</string>
     <string name="setup_access">Accessibility service</string>
-    <string name="setup_access_desc">Find Shadow Kid in the list and switch it on. Do this last.</string>
+    <string name="setup_access_desc">Find Shadow Kid in the list and switch it on. Do this last. If it is greyed out: open App info, tap the ⋮ menu, then Allow restricted settings.</string>
+    <string name="open_app_info">Open App info</string>
     <string name="setup_admin">Device admin</string>
     <string name="setup_admin_desc">Stops the app being uninstalled without the PIN.</string>
     <string name="setup_battery">Battery: no restrictions</string>

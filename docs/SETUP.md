@@ -35,6 +35,12 @@ Tanpa secret ini, build tetap berjalan dengan konfigurasi palsu (hanya untuk sem
 - Parent: daftar akaun → nama keluarga + PIN → **Tambah anak** → kod 6 digit.
 - Kid: masukkan kod → ikut **Sudut ibu bapa → Tetapan perlindungan** (Pentadbir peranti → Bateri → Kebolehcapaian *terakhir*).
 
+### Penting di telefon anak (Android 13 ke atas / Redmi / Xiaomi)
+
+- **Tetapan terhad**: app yang dipasang dari APK (bukan Play Store) tidak dibenarkan menghidupkan Kebolehcapaian pada mulanya. Jika suis kelabu: **Tetapan → App → Shadow Kid → menu ⋮ (kanan atas) → Benarkan tetapan terhad**, kemudian hidupkan semula. (Butang *Buka Maklumat app* ada dalam Sudut ibu bapa.)
+- **Redmi / Xiaomi / HyperOS**: hidupkan **Autostart** untuk Shadow Kid, dan **Penjimat bateri → Tiada sekatan**. Kunci app dalam senarai Recent supaya tidak ditutup.
+- Selepas pairing, telefon anak ada **sesi ibu bapa 15 minit** supaya semua tetapan di atas boleh disiapkan. Selepas itu Tetapan sentiasa disekat tanpa PIN.
+
 ## 4. Kemas kini dalam app
 
 Setiap push ke `main` menerbitkan release baharu `v1.0.<nombor build>`. Dalam app: **Tetapan → Semak kemas kini** (parent) atau **Sudut ibu bapa → Kemas kini** (kid). Android akan minta kebenaran "pasang app tidak dikenali" sekali sahaja.

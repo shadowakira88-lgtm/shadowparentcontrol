@@ -232,7 +232,15 @@ fun ParentCorner(c: Child, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SetupRow(done: Boolean, title: String, desc: String, action: String, onFix: () -> Unit) {
+private fun SetupRow(
+    done: Boolean,
+    title: String,
+    desc: String,
+    action: String,
+    extraAction: String? = null,
+    onExtra: () -> Unit = {},
+    onFix: () -> Unit
+) {
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = if (done) Color(0xFFDDF5E6) else Color(0xFFFFF3CD))
@@ -240,7 +248,10 @@ private fun SetupRow(done: Boolean, title: String, desc: String, action: String,
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text((if (done) "✅ " else "⚠️ ") + title, fontWeight = FontWeight.Bold)
             Text(desc, style = MaterialTheme.typography.bodySmall)
-            if (!done) Button(onClick = onFix) { Text(action) }
+            if (!done) {
+                Button(onClick = onFix) { Text(action) }
+                if (extraAction != null) TextButton(onClick = onExtra) { Text(extraAction) }
+            }
         }
     }
 }
@@ -289,7 +300,13 @@ private fun ParentPanel(onBack: () -> Unit) {
                     safeStart(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }
             }
-            SetupRow(acc, stringResource(R.string.setup_access), stringResource(R.string.setup_access_desc), stringResource(R.string.activate)) {
+            SetupRow(
+                acc, stringResource(R.string.setup_access), stringResource(R.string.setup_access_desc), stringResource(R.string.activate),
+                extraAction = stringResource(R.string.open_app_info),
+                onExtra = {
+                    safeStart(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+                }
+            ) {
                 safeStart(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
 
