@@ -7,6 +7,10 @@ plugins {
 val vCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
 val vName = (project.findProperty("appVersionName") as String?) ?: "1.0.0"
 
+// Same Supabase project as Shadow Parent (the URL and publishable key are public; row level security protects the data).
+val sbUrl = System.getenv("SUPABASE_URL") ?: (project.findProperty("supabaseUrl") as String?) ?: ""
+val sbKey = System.getenv("SUPABASE_KEY") ?: (project.findProperty("supabaseKey") as String?) ?: ""
+
 android {
     namespace = "com.shadowparent.installer"
     compileSdk = 34
@@ -17,6 +21,8 @@ android {
         targetSdk = 34
         versionCode = vCode
         versionName = vName
+        buildConfigField("String", "SUPABASE_URL", "\"$sbUrl\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"$sbKey\"")
     }
 
     // Same shared key as Shadow Parent / Shadow Kid.
@@ -55,6 +61,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

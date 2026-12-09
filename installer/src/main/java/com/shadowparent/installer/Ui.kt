@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +87,7 @@ fun Root() {
     val apps by Store.apps.collectAsState()
     val loading by Store.loading.collectAsState()
     val msg by Store.message.collectAsState()
+    var tab by rememberSaveable { mutableStateOf(0) }
     val selfUpdate = apps.firstOrNull { it.entry.pkg == Catalog.SELF_PKG && it.hasUpdate }
 
     Column(
@@ -143,12 +145,21 @@ fun Root() {
             }
         }
 
-        LazyColumn(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(apps, key = { it.entry.pkg }) { AppRow(it) }
-            item { Spacer(Modifier.height(16.dp)) }
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FocusButton("Aplikasi", if (tab == 0) Blue else Color(0xFF3A3170)) { tab = 0 }
+            FocusButton("Keluarga", if (tab == 1) Blue else Color(0xFF3A3170)) { tab = 1 }
+        }
+
+        if (tab == 0) {
+            LazyColumn(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(apps, key = { it.entry.pkg }) { AppRow(it) }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        } else {
+            Box(Modifier.weight(1f)) { FamilyTab() }
         }
     }
 }
