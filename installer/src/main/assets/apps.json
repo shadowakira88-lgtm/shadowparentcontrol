@@ -13,6 +13,13 @@
       "repo": "shadowakira88-lgtm/shadowparentcontrol",
       "asset": "kid.apk",
       "desc": "Kid phone: earn screen time with stars and gems"
+    },
+    {
+      "name": "Shadow Azan",
+      "pkg": "com.shadowparent.azan",
+      "repo": "shadowakira88-lgtm/shadowazan",
+      "asset": "azan.apk",
+      "desc": "Malaysian prayer times: azan, qibla, widget, Gregorian and Hijri dates"
     }
   ]
 }
